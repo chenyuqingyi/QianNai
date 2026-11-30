@@ -100,9 +100,10 @@ public partial class MainWindow : Window
         _themeMode = _state.Theme;
         PerfLog("ctor: state");
 
-        // 开机自启动项跟随当前 exe 自愈（设置里关闭则移除）；优先级在界面出现前应用
+        // 开机自启动项跟随当前 exe 自愈（设置里关闭则移除）。
+        // 启动阶段保持普通优先级：WPF 初始化很吃 CPU，先不抢占桌面/资源管理器，
+        // 等首帧和目录加载完成后再恢复用户设置的优先级（见 OnLoaded）。
         AutoStartService.Apply(_state.AutoStart);
-        AutoStartService.ApplyPriority(_state.ProcessPriority);
         PerfLog("ctor: autostart");
 
         Width = Math.Max(1080, _state.WindowWidth);
@@ -419,6 +420,13 @@ public partial class MainWindow : Window
 
     // ============================================================ 启动
 
+    /// <summary>启动完成后恢复用户设置的进程优先级，避免启动阶段与桌面/资源管理器抢 CPU。</summary>
+    private async Task RestorePriorityAfterStartupAsync()
+    {
+        await Task.Delay(3000);
+        AutoStartService.ApplyPriority(_state.ProcessPriority);
+    }
+
     /// <summary>首次显示：窗口淡入，内容从下方轻微归位；最大化时只淡入。</summary>
     private void PlayLaunchAnimation()
     {
@@ -520,6 +528,9 @@ public partial class MainWindow : Window
         UpdateNameColumn();
         UpdatePaneFocusVisuals();
         ActiveList.Focus();
+
+        // 首帧稳定后再恢复用户设置的进程优先级，避免启动阶段拖慢桌面右键等系统响应
+        _ = RestorePriorityAfterStartupAsync();
 
         // 首帧已出：插件扫描、接管监听、文件夹关联重写都推迟到首帧之后，避免拖慢冷启动
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>

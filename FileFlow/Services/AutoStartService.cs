@@ -35,7 +35,10 @@ public static class AutoStartService
                 string exe = Environment.ProcessPath ?? "";
                 if (exe.Length == 0) return "无法获取程序路径";
                 // --autostart：仅该入口在“启动后最小化”开启时才最小化，手动双击不受影响
-                key.SetValue(ValueName, $"\"{exe}\" --autostart");
+                string desired = $"\"{exe}\" --autostart";
+                // 值未变化时不重复写入，减少启动阶段的注册表变更通知
+                if (!string.Equals(key.GetValue(ValueName) as string, desired, StringComparison.Ordinal))
+                    key.SetValue(ValueName, desired);
             }
             else if (key.GetValue(ValueName) != null)
             {

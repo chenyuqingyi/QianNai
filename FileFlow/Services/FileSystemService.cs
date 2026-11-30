@@ -179,6 +179,22 @@ public static class FileSystemService
             {
                 try
                 {
+                    // 网络驱动器不读容量/卷标：离线或慢链路时 IsReady 会让启动侧栏和系统 Shell 一起卡住
+                    if (d.DriveType == DriveType.Network)
+                    {
+                        list.Add(new DriveVm
+                        {
+                            Path = d.Name,
+                            Letter = d.Name.Substring(0, 1),
+                            Label = TypeLabel(DriveType.Network),
+                            UsedPercent = 0,
+                            FreeText = "网络位置",
+                            TotalText = "",
+                            IsSystem = false,
+                        });
+                        continue;
+                    }
+
                     if (!d.IsReady) continue;
                     if (d.DriveType is DriveType.NoRootDirectory or DriveType.Unknown) continue;
 
