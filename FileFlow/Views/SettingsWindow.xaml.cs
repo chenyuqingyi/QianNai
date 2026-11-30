@@ -479,6 +479,8 @@ public partial class SettingsWindow : Window
     private void FolderOpenCheck_Click(object sender, RoutedEventArgs e)
     {
         (Owner as MainWindow)?.ApplyFolderOpenHandler(FolderOpenCheck.IsChecked == true);
+        FolderOpenCheck.IsChecked = _state.FolderOpenHandler;
+        UpdateTakeoverStatus();
     }
 
     // ============================================================ 系统接管
@@ -511,6 +513,19 @@ public partial class SettingsWindow : Window
             text.Append("\n上次错误：").Append(DialogTakeover.LastError);
 
         TakeoverStatusText.Text = text.ToString();
+
+        // 文件夹打开：显示注册表实际指向，便于发现残留或开发版误接管
+        if (FolderOpenService.IsEnabled())
+        {
+            string cmd = FolderOpenService.CurrentCommandText();
+            int exeEnd = cmd.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            string target = exeEnd > 0 ? cmd[..(exeEnd + 4)].Trim('"') : cmd;
+            FolderOpenStatusText.Text = "当前已接管，打开程序：" + target;
+        }
+        else
+        {
+            FolderOpenStatusText.Text = "当前使用系统默认的文件夹打开方式";
+        }
     }
 
     // ============================================================ 插件

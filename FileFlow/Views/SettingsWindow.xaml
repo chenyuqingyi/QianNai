@@ -611,6 +611,9 @@
                                     <TextBlock Text="其他软件打开文件夹时切到千奈；只影响文件夹，关闭即恢复系统默认。"
                                                FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
+                                    <TextBlock x:Name="FolderOpenStatusText" FontSize="10.5"
+                                               Margin="0,6,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextFaintBrush}" />
                                 </StackPanel>
                             </Border>
 

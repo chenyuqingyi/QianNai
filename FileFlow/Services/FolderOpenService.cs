@@ -36,6 +36,14 @@ public static class FolderOpenService
                && command.Contains("FileFlow.exe", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>当前文件夹打开命令（用于设置页显示实际接管目标）。</summary>
+    public static string CurrentCommandText() => ReadDefault(FolderCommand) ?? "";
+
+    /// <summary>调试 / 开发构建不写入系统接管，避免污染当前用户的文件夹打开方式。</summary>
+    internal static bool IsDevelopmentBuild =>
+        AppContext.BaseDirectory.Contains(@"\bin\Debug\", StringComparison.OrdinalIgnoreCase)
+        || AppContext.BaseDirectory.Contains(@"\bin\Release\", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>开启 / 关闭。成功返回 null，失败返回错误文案。</summary>
     public static string? Apply(bool on, string exePath)
     {
@@ -43,6 +51,9 @@ public static class FolderOpenService
         {
             if (on)
             {
+                if (IsDevelopmentBuild)
+                    return "开发 / 调试版本不写入系统接管，请用安装版开启";
+
                 if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
                     return "找不到程序路径，无法接管文件夹打开";
 

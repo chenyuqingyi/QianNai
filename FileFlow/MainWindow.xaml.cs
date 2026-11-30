@@ -530,9 +530,20 @@ public partial class MainWindow : Window
             PerfLog("deferred takeover done");
         }));
 
-        // 文件夹打开接管：每次启动按当前 exe 路径重写一次，避免程序移动后失效
-        if (_state.FolderOpenHandler && Environment.ProcessPath is { } exePath)
+        // 文件夹打开接管：安装版按当前 exe 路径重写；开发构建不写系统接管。
+        // 关闭状态或开发构建下若发现注册表仍指向本程序，立即恢复系统默认，清掉历史残留。
+        if (_state.FolderOpenHandler && !FolderOpenService.IsDevelopmentBuild
+            && Environment.ProcessPath is { } exePath)
+        {
             _ = Task.Run(() => FolderOpenService.Apply(true, exePath));
+        }
+        else
+        {
+            _ = Task.Run(() =>
+            {
+                if (FolderOpenService.IsEnabled()) FolderOpenService.Apply(false, "");
+            });
+        }
 
         // 启动时每天最多检查一次更新，不阻塞目录浏览
         _ = CheckDailyUpdateAsync();
