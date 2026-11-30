@@ -57,29 +57,37 @@
                         </Grid>
                     </Border>
 
-                    <Button x:Name="NavAppearance" Content="外观" Tag="active"
-                            Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavStartup" Content="启动"
+                    <TextBlock Text="界面" Style="{StaticResource SectionLabel}" FontSize="10"
+                               Margin="9,2,0,4" />
+                    <Button x:Name="NavAppearance" Content="外观与预览" Tag="active"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
                     <Button x:Name="NavSidebar" Content="侧栏"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavBrowse" Content="浏览"
+
+                    <TextBlock Text="行为" Style="{StaticResource SectionLabel}" FontSize="10"
+                               Margin="9,10,0,4" />
+                    <Button x:Name="NavStartup" Content="启动"
+                            Style="{StaticResource SideItemButton}" Click="Nav_Click" />
+                    <Button x:Name="NavBrowse" Content="浏览与搜索"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
                     <Button x:Name="NavShortcuts" Content="快捷键"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavPreview" Content="预览"
-                            Style="{StaticResource SideItemButton}" Click="Nav_Click" />
+
+                    <TextBlock Text="文件与扩展" Style="{StaticResource SectionLabel}" FontSize="10"
+                               Margin="9,10,0,4" />
                     <Button x:Name="NavArchive" Content="压缩 / 解压"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavMenu" Content="右键菜单"
+                    <Button x:Name="NavExtensions" Content="菜单与插件"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavPlugins" Content="插件"
+
+                    <TextBlock Text="系统与网络" Style="{StaticResource SectionLabel}" FontSize="10"
+                               Margin="9,10,0,4" />
+                    <Button x:Name="NavTakeover" Content="系统集成"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavTakeover" Content="系统接管"
+                    <Button x:Name="NavNet" Content="网络位置"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavNet" Content="网盘 / 云盘"
-                            Style="{StaticResource SideItemButton}" Click="Nav_Click" />
-                    <Button x:Name="NavAbout" Content="关于 / 更新"
+
+                    <Button x:Name="NavAbout" Content="关于 / 更新" Margin="0,12,0,0"
                             Style="{StaticResource SideItemButton}" Click="Nav_Click" />
                 </StackPanel>
             </Border>
@@ -96,9 +104,9 @@
 
                         <!-- 外观 -->
                         <StackPanel x:Name="PageAppearance">
-                            <TextBlock Text="外观" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Text="外观与预览" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="默认视图与图标大小（主题用左上角切换）" FontSize="11.5" Margin="0,3,0,0"
+                            <TextBlock Text="默认视图、字体、图标、标题栏与预览面板。" FontSize="11.5" Margin="0,3,0,0"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
                             <TextBlock Text="默认视图" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
@@ -145,6 +153,14 @@
                             <TextBlock Text="只控制标题栏中的按钮；最小化 / 最大化 / 关闭始终保留"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
+
+                            <TextBlock Text="预览面板" Style="{StaticResource SectionLabel}" Margin="0,22,0,6" />
+                            <CheckBox x:Name="ShowPreviewCheck" Content="显示预览面板"
+                                      Style="{StaticResource Check}" />
+                            <TextBlock Text="预览面板宽度（像素）" FontSize="11.5" Margin="0,12,0,6"
+                                       Foreground="{DynamicResource TextFaintBrush}" />
+                            <TextBox x:Name="PreviewWidthBox" Style="{StaticResource Field}" Width="120"
+                                     HorizontalAlignment="Left" />
                         </StackPanel>
 
                         <!-- 启动 -->
@@ -269,13 +285,14 @@
 
                         <!-- 浏览 -->
                         <StackPanel x:Name="PageBrowse" Visibility="Collapsed">
-                            <TextBlock Text="浏览" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Text="浏览与搜索" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
                             <TextBlock Text="文件显示、排序、分组与搜索范围" FontSize="11.5" Margin="0,3,0,0"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
+                            <TextBlock Text="显示" Style="{StaticResource SectionLabel}" Margin="0,18,0,8" />
                             <CheckBox x:Name="ShowHiddenCheck" Content="显示隐藏文件"
-                                      Style="{StaticResource Check}" Margin="0,18,0,0" />
+                                      Style="{StaticResource Check}" />
                             <CheckBox x:Name="ShowSuperHiddenCheck" Content="显示受保护的操作系统文件"
                                       Style="{StaticResource Check}" Margin="0,10,0,0" />
                             <CheckBox x:Name="ShowExtensionsCheck" Content="显示文件扩展名"
@@ -414,22 +431,6 @@
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
 
-                        <!-- 预览 -->
-                        <StackPanel x:Name="PagePreview" Visibility="Collapsed">
-                            <TextBlock Text="预览" FontSize="16" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="预览面板的显示与宽度" FontSize="11.5" Margin="0,3,0,0"
-                                       Foreground="{DynamicResource TextFaintBrush}" />
-
-                            <CheckBox x:Name="ShowPreviewCheck" Content="显示预览面板"
-                                      Style="{StaticResource Check}" Margin="0,18,0,0" />
-
-                            <TextBlock Text="预览面板宽度（像素）" Style="{StaticResource SectionLabel}"
-                                       Margin="0,18,0,6" />
-                            <TextBox x:Name="PreviewWidthBox" Style="{StaticResource Field}" Width="120"
-                                     HorizontalAlignment="Left" />
-                        </StackPanel>
-
                         <!-- 压缩 / 解压 -->
                         <StackPanel x:Name="PageArchive" Visibility="Collapsed">
                             <TextBlock Text="压缩 / 解压" FontSize="16" FontWeight="SemiBold"
@@ -475,87 +476,102 @@
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
 
-                        <!-- 右键菜单 -->
-                        <StackPanel x:Name="PageMenu" Visibility="Collapsed">
-                            <TextBlock Text="右键菜单" FontSize="16" FontWeight="SemiBold"
+                        <!-- 菜单与插件 -->
+                        <StackPanel x:Name="PageExtensions" Visibility="Collapsed">
+                            <TextBlock Text="菜单与插件" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="勾选要在右键菜单里显示的项" FontSize="11.5" Margin="0,3,0,0"
+                            <TextBlock Text="勾选右键菜单项，并管理通过右键菜单调用的插件。" FontSize="11.5"
+                                       Margin="0,3,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
-                            <TextBlock Text="文件 / 文件夹" Style="{StaticResource SectionLabel}"
-                                       Margin="0,18,0,6" />
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                                    CornerRadius="8" Padding="12,10">
-                                <StackPanel x:Name="FileMenuHost" />
-                            </Border>
+                            <StackPanel x:Name="PageMenu">
+                                <TextBlock Text="右键菜单" Style="{StaticResource SectionLabel}"
+                                           Margin="0,18,0,6" />
 
-                            <TextBlock Text="空白处" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                                    CornerRadius="8" Padding="12,10">
-                                <StackPanel x:Name="EmptyMenuHost" />
-                            </Border>
-                        </StackPanel>
+                                <TextBlock Text="文件 / 文件夹" FontSize="11" FontWeight="SemiBold"
+                                           Margin="0,12,0,6"
+                                           Foreground="{DynamicResource TextDimBrush}" />
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10">
+                                    <StackPanel x:Name="FileMenuHost" />
+                                </Border>
 
-                        <!-- 插件 -->
-                        <StackPanel x:Name="PagePlugins" Visibility="Collapsed">
-                            <TextBlock Text="插件" FontSize="16" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="插件通过右键菜单提供命令，支持 .NET 程序集与外部程序两种形式"
-                                       FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFaintBrush}" />
+                                <TextBlock Text="空白处" FontSize="11" FontWeight="SemiBold"
+                                           Margin="0,12,0,6"
+                                           Foreground="{DynamicResource TextDimBrush}" />
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10">
+                                    <StackPanel x:Name="EmptyMenuHost" />
+                                </Border>
+                            </StackPanel>
 
-                            <TextBlock Text="插件目录" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                                    CornerRadius="8" Padding="12,10">
-                                <StackPanel>
-                                    <TextBlock x:Name="PluginRootText" FontSize="11" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource TextDimBrush}" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button Content="打开插件目录" Style="{StaticResource GhostButton}"
-                                                Click="OpenPluginFolder_Click" Margin="0,0,8,0" />
-                                        <Button Content="重新加载" Style="{StaticResource GhostButton}"
-                                                Click="ReloadPlugins_Click" />
+                            <!-- 插件 -->
+                            <StackPanel x:Name="PagePlugins" Margin="0,22,0,0">
+                                <TextBlock Text="插件" Style="{StaticResource SectionLabel}"
+                                           Margin="0,0,0,6" />
+                                <TextBlock Text="插件通过右键菜单提供命令，支持 .NET 程序集与外部程序。"
+                                           FontSize="10.5" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFaintBrush}" />
+
+                                <TextBlock Text="插件目录" FontSize="11" FontWeight="SemiBold"
+                                           Margin="0,14,0,6"
+                                           Foreground="{DynamicResource TextDimBrush}" />
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock x:Name="PluginRootText" FontSize="11" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextDimBrush}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button Content="打开插件目录" Style="{StaticResource GhostButton}"
+                                                    Click="OpenPluginFolder_Click" Margin="0,0,8,0" />
+                                            <Button Content="重新加载" Style="{StaticResource GhostButton}"
+                                                    Click="ReloadPlugins_Click" />
+                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
+                                </Border>
 
-                            <TextBlock Text="已安装" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                                    CornerRadius="8" Padding="12,10">
-                                <StackPanel x:Name="PluginListHost" />
-                            </Border>
-                            <TextBlock x:Name="PluginEmptyText"
-                                       Text="还没有插件。把插件文件夹放进上面的目录，再点「重新加载」。"
-                                       FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFaintBrush}" />
+                                <TextBlock Text="已安装" FontSize="11" FontWeight="SemiBold"
+                                           Margin="0,14,0,6"
+                                           Foreground="{DynamicResource TextDimBrush}" />
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10">
+                                    <StackPanel x:Name="PluginListHost" />
+                                </Border>
+                                <TextBlock x:Name="PluginEmptyText"
+                                           Text="还没有插件。把插件文件夹放进上面的目录，再点「重新加载」。"
+                                           FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFaintBrush}" />
 
-                            <TextBlock Text="开发插件" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <TextBlock Text="放入 plugin.json；托管插件需引用 FileFlow.Plugin，简单调用可用 exec 节点。"
-                                       FontSize="10.5" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFaintBrush}" />
-                            <Border Background="{DynamicResource Surface2Brush}"
-                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
-                                    CornerRadius="8" Padding="12,10" Margin="0,8,0,0">
-                                <StackPanel>
-                                    <TextBlock Text="plugin.json 示例" FontSize="10.5" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextDimBrush}" />
-                                    <TextBlock x:Name="PluginSampleText" FontFamily="Consolas" FontSize="10.5"
-                                               TextWrapping="Wrap" Margin="0,6,0,0"
-                                               Foreground="{DynamicResource TextDimBrush}" />
-                                    <Button Content="复制示例" Style="{StaticResource GhostButton}"
-                                            HorizontalAlignment="Left" Margin="0,10,0,0"
-                                            Click="CopyPluginSample_Click" />
-                                </StackPanel>
-                            </Border>
+                                <TextBlock Text="开发插件" FontSize="11" FontWeight="SemiBold"
+                                           Margin="0,14,0,6"
+                                           Foreground="{DynamicResource TextDimBrush}" />
+                                <TextBlock Text="放入 plugin.json；托管插件需引用 FileFlow.Plugin，简单调用可用 exec 节点。"
+                                           FontSize="10.5" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFaintBrush}" />
+                                <Border Background="{DynamicResource Surface2Brush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="12,10" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="plugin.json 示例" FontSize="10.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextDimBrush}" />
+                                        <TextBlock x:Name="PluginSampleText" FontFamily="Consolas" FontSize="10.5"
+                                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Foreground="{DynamicResource TextDimBrush}" />
+                                        <Button Content="复制示例" Style="{StaticResource GhostButton}"
+                                                HorizontalAlignment="Left" Margin="0,10,0,0"
+                                                Click="CopyPluginSample_Click" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
 
                         <!-- 系统接管 -->
                         <StackPanel x:Name="PageTakeover" Visibility="Collapsed">
-                            <TextBlock Text="系统接管" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Text="系统集成" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
                             <TextBlock Text="用独立选择窗口接管其他程序的文件对话框，不切换主界面。"
                                        FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"
@@ -606,7 +622,7 @@
 
                         <!-- 网盘 / 云盘 -->
                         <StackPanel x:Name="PageNet" Visibility="Collapsed">
-                            <TextBlock Text="网盘 / 云盘" FontSize="16" FontWeight="SemiBold"
+                            <TextBlock Text="网络位置" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
                             <TextBlock Text="把百度网盘、NAS、WebDAV 等固定到侧栏" FontSize="11.5" Margin="0,3,0,0"
                                        Foreground="{DynamicResource TextFaintBrush}" />

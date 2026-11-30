@@ -293,14 +293,12 @@ public partial class SettingsWindow : Window
         var map = new (Button Nav, StackPanel Page)[]
         {
             (NavAppearance, PageAppearance),
-            (NavStartup, PageStartup),
             (NavSidebar, PageSidebar),
+            (NavStartup, PageStartup),
             (NavBrowse, PageBrowse),
             (NavShortcuts, PageShortcuts),
-            (NavPreview, PagePreview),
             (NavArchive, PageArchive),
-            (NavMenu, PageMenu),
-            (NavPlugins, PagePlugins),
+            (NavExtensions, PageExtensions),
             (NavTakeover, PageTakeover),
             (NavNet, PageNet),
             (NavAbout, PageAbout),
@@ -329,10 +327,10 @@ public partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>跳到指定分类页（0 外观 / 1 启动 / 2 侧栏 / 3 浏览 / 4 快捷键 / 5 预览 / 6 压缩解压 / 7 右键菜单 / 8 插件 / 9 系统接管 / 10 网盘 / 11 关于更新）。</summary>
+    /// <summary>跳到指定分类页（0 外观与预览 / 1 侧栏 / 2 启动 / 3 浏览与搜索 / 4 快捷键 / 5 压缩解压 / 6 菜单与插件 / 7 系统集成 / 8 网络位置 / 9 关于更新）。</summary>
     public void GotoPage(int index)
     {
-        var navs = new[] { NavAppearance, NavStartup, NavSidebar, NavBrowse, NavShortcuts, NavPreview, NavArchive, NavMenu, NavPlugins, NavTakeover, NavNet, NavAbout };
+        var navs = new[] { NavAppearance, NavSidebar, NavStartup, NavBrowse, NavShortcuts, NavArchive, NavExtensions, NavTakeover, NavNet, NavAbout };
         if (index >= 0 && index < navs.Length)
             Nav_Click(navs[index], new RoutedEventArgs());
     }
