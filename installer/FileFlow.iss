@@ -56,8 +56,6 @@ Name: "contextmenu"; Description: "把「移动到文件夹…/复制到文件�
 [Files]
 ; 跳过调试符号、崩溃转储工具与 XML 文档，减小安装包体积
 Source: "..\release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,createdump.exe,*.xml"
-; 公钥证书随安装包分发，安装时写入当前用户证书存储
-Source: "signing\chenyuqingyi-CodeSigning.cer"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
@@ -87,10 +85,7 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\FileFlow.CopyTo"; ValueTyp
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\FileFlow.CopyTo\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --copy-to ""%1"""; Tasks: contextmenu
 
 [Run]
-; 自动把自签名证书装入当前用户的根证书与发布者信任存储，使已安装程序的签名显示为有效
-Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f Root ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（根证书）..."
-Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPeople ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（受信任人）..."
-Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPublisher ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（受信任的发布者）..."
+; 不再向当前用户的根证书 / 发布者信任存储写入自签名证书，避免修改系统信任链
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall
 
 [Code]

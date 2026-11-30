@@ -33,8 +33,17 @@ function Sign-Artifact([string]$Path) {
         Set-AuthenticodeSignature -FilePath $Path -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop | Out-Null
     }
     $verify = Get-AuthenticodeSignature -FilePath $Path
-    if ($verify.Status -ne 'Valid') { throw "签名校验失败：$Path（$($verify.Status)）" }
-    Write-Host "已签名：$Path"
+    # 不再把自签名证书装入系统信任存储，因此允许“签名有效但根不受信任”的状态；
+    # 仍要求签名者证书与本机签名证书指纹一致，哈希不匹配等异常状态继续失败。
+    $isTrusted = $verify.Status -eq 'Valid'
+    $isSelfSignedOk = $verify.SignerCertificate -and
+        $verify.SignerCertificate.Thumbprint -eq $cert.Thumbprint -and
+        $verify.Status -in @('UnknownError', 'NotTrusted')
+    if (-not ($isTrusted -or $isSelfSignedOk)) {
+        throw "签名校验失败：$Path（$($verify.Status)）"
+    }
+    if ($isTrusted) { Write-Host "已签名（系统信任）：$Path" }
+    else { Write-Host "已签名（自签名、未写入系统信任）：$Path" }
 }
 
 if ($cert) { Sign-Artifact $exe }
