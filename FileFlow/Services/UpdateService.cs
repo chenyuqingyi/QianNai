@@ -85,9 +85,29 @@ public static class UpdateService
         return new UpdateInfo(versionText, notes, downloadUrl, sha, file);
     }
 
-    /// <summary>下载安装包并校验 SHA256；通过后启动安装程序。调用方负责退出程序。</summary>
+    /// <summary>下载安装包并校验 SHA256；通过后打开普通安装程序。调用方负责退出程序。</summary>
     public static async Task DownloadAndRunAsync(UpdateInfo info, IProgress<double>? progress = null,
         CancellationToken ct = default)
+    {
+        string dest = await DownloadAsync(info, progress, ct);
+        Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
+    }
+
+    /// <summary>下载校验后静默安装；安装完成由安装包重新启动程序。</summary>
+    public static async Task DownloadAndInstallSilentlyAsync(UpdateInfo info,
+        IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        string dest = await DownloadAsync(info, progress, ct);
+        string log = Path.Combine(Path.GetTempPath(), "FileFlow-Update", "install.log");
+        Process.Start(new ProcessStartInfo(dest)
+        {
+            UseShellExecute = true,
+            Arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=\"{log}\"",
+        });
+    }
+
+    private static async Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress,
+        CancellationToken ct)
     {
         string expected = NormalizeHash(info.Sha256);
         if (expected.Length != 64)
@@ -137,8 +157,7 @@ public static class UpdateService
         if (File.Exists(dest)) File.Delete(dest);
         File.Move(part, dest);
         progress?.Report(1);
-
-        Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
+        return dest;
     }
 
     private static string NormalizeManifestUrl(string source)

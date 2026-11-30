@@ -91,7 +91,7 @@ Root: HKCU; Subkey: "Software\Classes\Directory\shell\FileFlow.CopyTo\command"; 
 Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f Root ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（根证书）..."
 Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPeople ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（受信任人）..."
 Filename: "{sys}\certutil.exe"; Parameters: "-user -addstore -f TrustedPublisher ""{tmp}\chenyuqingyi-CodeSigning.cer"""; Flags: runhidden waituntilterminated; StatusMsg: "正在安装签名证书（受信任的发布者）..."
-Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall
 
 [Code]
 { 卸载时确保清理右键菜单：覆盖「安装时未勾选、之后在应用设置里手动开启」的情况 }

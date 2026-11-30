@@ -131,12 +131,22 @@ public partial class MainWindow : Window
         try
         {
             var info = await UpdateService.CheckAsync(_state.UpdateSource);
-            if (info != null)
-                ShowToast($"发现新版本 {info.Version}：设置 → 关于 / 更新 中下载");
+            if (info == null) return;
+
+            if (_state.AutoInstallUpdates)
+            {
+                ShowToast($"正在自动更新到 {info.Version}…");
+                await UpdateService.DownloadAndInstallSilentlyAsync(info);
+                Application.Current.Shutdown();
+                return;
+            }
+
+            ShowToast($"发现新版本 {info.Version}：设置 → 关于 / 更新 中下载");
         }
-        catch
+        catch (Exception ex)
         {
-            // 每天最多请求一次，失败不打扰
+            if (_state.AutoInstallUpdates)
+                ShowToast("自动更新失败：" + ex.Message, true);
         }
         finally
         {

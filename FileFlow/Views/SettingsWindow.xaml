@@ -151,7 +151,7 @@
                         <StackPanel x:Name="PageStartup" Visibility="Collapsed">
                             <TextBlock Text="启动" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="作为日常文件管理器，登录 Windows 后自动打开；并可按需提高进程优先级。"
+                            <TextBlock Text="登录 Windows 后自动启动，并可调整进程优先级。"
                                        FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -159,7 +159,7 @@
                             <CheckBox x:Name="AutoStartCheck"
                                       Content="登录 Windows 后自动打开千奈资源管理喵"
                                       Style="{StaticResource Check}" />
-                            <TextBlock Text="写入当前用户的启动项（HKCU\Software\Microsoft\Windows\CurrentVersion\Run），无需管理员权限；程序位置变化后，下次启动会自动更新。"
+                            <TextBlock Text="登录时自动启动；程序位置变化会自动修正，无需管理员权限。"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -172,7 +172,7 @@
                                 <RadioButton x:Name="PriorityHigh" Content="高" GroupName="ProcPriority"
                                              Style="{StaticResource Radio}" />
                             </WrapPanel>
-                            <TextBlock Text="高于正常可让界面在系统繁忙时更跟手；「高」只提高 CPU 调度权重，不会占用实时优先级。修改后立即生效。"
+                            <TextBlock Text="「高于正常」更跟手；「高」只提高调度权重，修改立即生效。"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -180,7 +180,7 @@
                             <CheckBox x:Name="StartMinimizedCheck"
                                       Content="开机自启动时最小化到任务栏（不弹出窗口、不抢焦点）"
                                       Style="{StaticResource Check}" />
-                            <TextBlock Text="只对启动项拉起的实例生效；双击 exe 或从任务栏打开时仍正常显示窗口。"
+                            <TextBlock Text="仅开机启动生效；手动打开仍正常显示。"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -191,7 +191,7 @@
                                       Style="{StaticResource Check}" />
                             <TextBlock x:Name="ShellStatusText" FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource AccentBrush}" />
-                            <TextBlock Text="写入 HKLM\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell，需要管理员授权，下次登录生效。替代后系统不再启动资源管理器，因此没有任务栏、开始菜单和桌面图标；请确认能接受再开启。恢复方法：在本页取消勾选，或按 Ctrl+Shift+Esc 打开任务管理器运行 explorer.exe 后再回到本页关闭。"
+                            <TextBlock Text="需要管理员授权，下次登录生效；替代后没有任务栏、开始菜单和桌面图标。恢复：取消勾选，或运行 explorer.exe 后关闭本项。"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
@@ -253,7 +253,7 @@
                         <StackPanel x:Name="PageShortcuts" Visibility="Collapsed">
                             <TextBlock Text="快捷键" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="点击右侧按键后直接按下新的组合键；Esc 取消，Backspace 清除绑定。若按键后没有反应，可能已被其他程序占用。"
+                            <TextBlock Text="点右侧按键后按下新组合键；Esc 取消，Backspace 清除。无反应可能被占用。"
                                        FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                             <TextBlock x:Name="ShortcutConflictSummary" Visibility="Collapsed"
@@ -313,7 +313,7 @@
                             <RadioButton x:Name="VaultModeDeep" GroupName="VaultCrypto" Margin="0,6,0,0"
                                          Style="{StaticResource Radio}"
                                          Content="深度加密：AES-256 加密内容与文件名（资源管理器完全无法使用）" />
-                            <TextBlock Text="切换加密方式会立即转换私密空间里已有的文件（需要先解锁）；深度模式下大文件的存取会变慢。"
+                            <TextBlock Text="切换会立即转换已有文件（需先解锁）；深度模式大文件较慢。"
                                        FontSize="10" Margin="0,6,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -409,7 +409,7 @@
                             </StackPanel>
                             <CheckBox x:Name="SearchFallbackCheck" Style="{StaticResource Check}" Margin="0,10,0,0"
                                       Content="外部工具调用失败时自动改用内部搜索" />
-                            <TextBlock Text="工具需在标准输出中每行打印一个完整路径。Everything 请指向 es.exe，默认参数已适配；其它工具（如 rg）也可用。"
+                            <TextBlock Text="每行输出一个完整路径；Everything 指向 es.exe，其它工具也可用。"
                                        FontSize="10" Margin="0,5,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
@@ -534,7 +534,7 @@
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
                             <TextBlock Text="开发插件" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <TextBlock Text="新建一个子文件夹，放入 plugin.json；托管插件再放一个引用 FileFlow.Plugin 的程序集。只想调用现成程序时，用 exec 节点即可，不需要写代码。"
+                            <TextBlock Text="放入 plugin.json；托管插件需引用 FileFlow.Plugin，简单调用可用 exec 节点。"
                                        FontSize="10.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                             <Border Background="{DynamicResource Surface2Brush}"
@@ -557,7 +557,7 @@
                         <StackPanel x:Name="PageTakeover" Visibility="Collapsed">
                             <TextBlock Text="系统接管" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" />
-                            <TextBlock Text="接管其他程序弹出的「打开 / 保存 / 选择文件夹」对话框：弹出独立的选择窗口（不切换主界面），选好路径后自动回填并确认。不注入 DLL，不改系统设置。"
+                            <TextBlock Text="用独立选择窗口接管其他程序的文件对话框，不切换主界面。"
                                        FontSize="11.5" Margin="0,3,0,0" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
 
@@ -568,7 +568,7 @@
                                 <StackPanel>
                                     <CheckBox x:Name="TakeoverCheck" Content="接管系统文件对话框"
                                               Style="{StaticResource Check}" Click="TakeoverCheck_Click" />
-                                    <TextBlock Text="开启后立即生效。接管时会出现独立选择窗口：双击进入文件夹，选中文件后点「打开 / 保存」回填；点「取消」或关闭窗口等同于原生取消（来源程序收到取消），不会再弹回原生对话框。"
+                                    <TextBlock Text="开启后立即生效；双击进入文件夹，选好后回填；取消或关闭等同原生取消。"
                                                FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
                                     <Button Content="取消接管（恢复原生）" Style="{StaticResource GhostButton}"
@@ -592,14 +592,14 @@
                                 <StackPanel>
                                     <CheckBox x:Name="FolderOpenCheck" Content="其他程序打开文件夹时使用千奈"
                                               Style="{StaticResource Check}" Click="FolderOpenCheck_Click" />
-                                    <TextBlock Text="注册为当前用户的文件夹打开方式：其他软件「打开文件夹 / 在资源管理器中打开 / 在新窗口或新标签页打开」时会切到千奈主窗口。只影响文件夹，不改文件关联；关闭本项即恢复系统默认。"
+                                    <TextBlock Text="其他软件打开文件夹时切到千奈；只影响文件夹，关闭即恢复系统默认。"
                                                FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
                                 </StackPanel>
                             </Border>
 
                             <TextBlock Text="限制" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <TextBlock Text="以管理员身份运行的程序弹出的对话框无法接管（Windows 权限隔离）；部分应用自绘的选择框结构不同，也会保持原生。Office 等带自定义控件的保存面板也会被接管，但作者 / 标记 / 保存缩略图等专有设置不会出现在接管窗口里。文件夹打开接管覆盖 open / explore / opennewwindow / opennewtab / opennewprocess 这些 ShellExecute 动词；直接调用 explorer.exe（含 explorer.exe /select）或应用内部自行浏览文件系统不会被拦截。接管失败时原对话框会原样恢复，不会丢数据。"
+                            <TextBlock Text="管理员程序的对话框无法接管；自绘面板可能保持原生；Office 专有选项不显示；直接调用 explorer.exe 不会拦截。"
                                        FontSize="10.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
@@ -649,7 +649,7 @@
                                         <Button Content="重新生成" Style="{StaticResource GhostButton}" Height="24"
                                                 Padding="8,0" Margin="6,0,0,0" Click="AListResetPwd_Click" />
                                     </StackPanel>
-                                    <TextBlock Text="下载镜像源（每行一条；含 {url} 占位符则替换，否则按前缀拼接；GitHub 直连始终作为兜底。留空 = 仅直连）"
+                                    <TextBlock Text="每行一个镜像源；含 {url} 则替换，否则按前缀拼接；留空仅 GitHub 直连。"
                                                FontSize="10" TextWrapping="Wrap" Margin="0,10,0,4"
                                                Foreground="{DynamicResource TextFaintBrush}" />
                                     <Grid>
@@ -684,11 +684,11 @@
                                 <StackPanel>
                                     <TextBlock FontSize="11" TextWrapping="Wrap" LineHeight="18"
                                                Foreground="{DynamicResource TextDimBrush}">
-                                        <Run Text="① AList（推荐）：本地运行 AList 并授权登录百度网盘 / 阿里云盘 / 夸克等，地址填 http://127.0.0.1:5244/dav/挂载路径" />
+                                        <Run Text="① AList（推荐）：本地运行并登录网盘，地址填 AList 的 WebDAV 地址" />
                                     </TextBlock>
                                     <TextBlock FontSize="11" TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,0"
                                                Foreground="{DynamicResource TextDimBrush}">
-                                        <Run Text="② 原生 WebDAV：坚果云、Nextcloud、InfiniCLOUD 等，直接填官方 WebDAV 地址" />
+                                        <Run Text="② 原生 WebDAV：坚果云、Nextcloud 等，填官方 WebDAV 地址" />
                                     </TextBlock>
                                     <TextBlock FontSize="11" TextWrapping="Wrap" LineHeight="18" Margin="0,4,0,0"
                                                Foreground="{DynamicResource TextDimBrush}">
@@ -777,7 +777,7 @@
                             </StackPanel>
 
                             <TextBlock Text="说明" Style="{StaticResource SectionLabel}" Margin="0,18,0,6" />
-                            <TextBlock Text="支持的操作：浏览目录、打开/预览（自动下载临时副本）、上传（拖拽或粘贴）、下载、重命名、新建文件夹、删除（永久，不进回收站）。文件夹级上传与网盘内搜索暂不支持。"
+                            <TextBlock Text="支持浏览、打开、上传、下载、重命名、新建和删除；暂不支持文件夹上传与网盘内搜索。"
                                        FontSize="10.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" />
                         </StackPanel>
@@ -802,11 +802,16 @@
                                              BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
                                              CaretBrush="{DynamicResource TextBrush}"
                                              ToolTip="GitHub 仓库填 owner/repo；也可以填 latest.json 的完整 URL" />
-                                    <TextBlock Text="GitHub 仓库填 owner/repo（如 yourname/FileFlow），程序读取 releases/latest/download/latest.json；也可以直接填 latest.json 的完整 URL。留空则关闭自动检查。"
+                                    <TextBlock Text="填 GitHub 仓库 owner/repo 或 latest.json 地址；留空关闭自动检查。"
                                                FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
                                     <CheckBox x:Name="UpdateAutoCheck" Content="启动时每天检查一次"
                                               Style="{StaticResource Check}" Margin="0,10,0,0" />
+                                    <CheckBox x:Name="UpdateAutoInstallCheck" Content="发现新版本后自动下载并静默安装"
+                                              Style="{StaticResource Check}" Margin="0,8,0,0" />
+                                    <TextBlock Text="校验 SHA256 后静默安装并重启；关闭后只在设置页手动检查。"
+                                               FontSize="10" Margin="0,4,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextFaintBrush}" />
                                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                         <Button x:Name="CheckUpdateBtn" Content="检查更新"
                                                 Style="{StaticResource PrimaryButton}" Height="28"
@@ -823,7 +828,7 @@
                                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="12,10">
                                 <TextBlock FontSize="10.5" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextDimBrush}">需包含 version（如 1.51.0）、notes（更新说明）、file（安装包文件名）、sha256（64 位十六进制）。下载后会先校验 sha256，校验失败不会运行安装包。</TextBlock>
+                                           Foreground="{DynamicResource TextDimBrush}">包含 version、notes、file、sha256；校验失败不会运行安装包。</TextBlock>
                             </Border>
                         </StackPanel>
 

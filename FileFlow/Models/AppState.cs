@@ -235,6 +235,9 @@ public sealed class AppState
     /// <summary>启动时每天自动检查一次更新。</summary>
     public bool UpdateCheckEnabled { get; set; } = true;
 
+    /// <summary>发现新版本后自动下载、校验并静默安装（默认开启）。</summary>
+    public bool AutoInstallUpdates { get; set; } = true;
+
     /// <summary>上次检查更新的 UTC 时间（同一天不重复检查）。</summary>
     public DateTime? LastUpdateCheckUtc { get; set; }
 

@@ -348,6 +348,7 @@ public partial class SettingsWindow : Window
         VersionText.Text = "当前版本 " + UpdateService.CurrentVersionText;
         UpdateSourceBox.Text = _state.UpdateSource ?? "";
         UpdateAutoCheck.IsChecked = _state.UpdateCheckEnabled;
+        UpdateAutoInstallCheck.IsChecked = _state.AutoInstallUpdates;
 
         // 外观
         ViewList.IsChecked = _state.View == "list";
@@ -1577,6 +1578,7 @@ public partial class SettingsWindow : Window
         // 更新源
         _state.UpdateSource = UpdateSourceBox.Text.Trim();
         _state.UpdateCheckEnabled = UpdateAutoCheck.IsChecked == true;
+        _state.AutoInstallUpdates = UpdateAutoInstallCheck.IsChecked == true;
 
         // 启动：登录启动项与进程优先级（优先级立即生效）
         _state.AutoStart = AutoStartCheck.IsChecked == true;
@@ -1630,6 +1632,7 @@ public partial class SettingsWindow : Window
 
         _state.UpdateSource = source;
         _state.UpdateCheckEnabled = UpdateAutoCheck.IsChecked == true;
+        _state.AutoInstallUpdates = UpdateAutoInstallCheck.IsChecked == true;
         StateStore.Save(_state);
 
         CheckUpdateBtn.IsEnabled = false;
@@ -1643,18 +1646,33 @@ public partial class SettingsWindow : Window
                 return;
             }
 
-            UpdateStatusText.Text = $"发现新版本 {info.Version}";
-            string notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : "\n\n" + info.Notes;
-            var answer = MessageBox.Show(this,
-                $"发现新版本 {info.Version}{notes}\n\n现在下载并打开安装包吗？",
-                "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (answer != MessageBoxResult.Yes) return;
+            bool auto = _state.AutoInstallUpdates;
+            UpdateStatusText.Text = auto
+                ? $"发现 {info.Version}，正在自动更新…"
+                : $"发现新版本 {info.Version}";
+
+            if (!auto)
+            {
+                string notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : "\n\n" + info.Notes;
+                var answer = MessageBox.Show(this,
+                    $"发现新版本 {info.Version}{notes}\n\n现在下载并打开安装包吗？",
+                    "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (answer != MessageBoxResult.Yes) return;
+            }
 
             UpdateStatusText.Text = "正在下载…";
             var progress = new Progress<double>(p =>
                 UpdateStatusText.Text = $"正在下载… {p:P0}");
-            await UpdateService.DownloadAndRunAsync(info, progress);
-            UpdateStatusText.Text = "安装包已打开，程序即将退出";
+            if (auto)
+            {
+                await UpdateService.DownloadAndInstallSilentlyAsync(info, progress);
+                UpdateStatusText.Text = "正在静默安装…";
+            }
+            else
+            {
+                await UpdateService.DownloadAndRunAsync(info, progress);
+                UpdateStatusText.Text = "安装包已打开，程序即将退出";
+            }
             Application.Current.Shutdown();
         }
         catch (Exception ex)
