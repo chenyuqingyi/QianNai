@@ -17,6 +17,11 @@ public partial class App : Application
     private const string OpenPathPipe = "FileFlow.OpenPath.v1";
     private static Mutex? _instanceMutex;
 
+    // 关闭时立即让出「打开文件夹」接收权，避免旧进程清理期间吞掉新请求
+    private static readonly List<NamedPipeServerStream> _openPathServers = new();
+    private static readonly object _openPathServerLock = new();
+    private static volatile bool _openPathServerStopping;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -55,14 +60,34 @@ public partial class App : Application
             if (TryForwardOpenPath(openPath, attempts: 14, timeoutMs: 200))
             {
                 FolderLog("forward ok, exit second instance");
+                Shutdown(0);
+                return;
             }
-            else
+
+            // 旧实例可能正在关闭：等它释放单实例锁后由本进程接管，避免这次打开丢失
+            for (int i = 0; i < 40 && !firstInstance; i++)
             {
-                // 已有服务实例但暂时忙：放弃本次请求，避免压力下叠加新的主窗口
-                FolderLog("server exists but forward failed, drop request");
+                if (TryBecomeServer(200))
+                {
+                    firstInstance = true;
+                    FolderLog("took over server after previous instance exit");
+                    break;
+                }
+                if (TryForwardOpenPath(openPath, attempts: 2, timeoutMs: 200))
+                {
+                    FolderLog("forward ok after wait, exit second instance");
+                    Shutdown(0);
+                    return;
+                }
             }
-            Shutdown(0);
-            return;
+
+            if (!firstInstance)
+            {
+                // 服务实例仍不可用：放弃本次请求，避免压力下叠加新的主窗口
+                FolderLog("server exists but forward failed, drop request");
+                Shutdown(0);
+                return;
+            }
         }
 
         // 兜底：任何未处理异常都不让程序直接退出
@@ -123,12 +148,12 @@ public partial class App : Application
     /// 用 WaitOne(0) 而不是构造函数的 initiallyOwned，前一个实例退出后
     /// 新实例仍能正确接管（否则会一直认为自己是第二个实例）。
     /// </summary>
-    private static bool TryBecomeServer()
+    private static bool TryBecomeServer(int waitMs = 0)
     {
         try
         {
-            _instanceMutex = new Mutex(false, InstanceMutexName);
-            return _instanceMutex.WaitOne(0);
+            _instanceMutex ??= new Mutex(false, InstanceMutexName);
+            return waitMs <= 0 ? _instanceMutex.WaitOne(0) : _instanceMutex.WaitOne(waitMs);
         }
         catch (AbandonedMutexException)
         {
@@ -152,24 +177,56 @@ public partial class App : Application
 
     private static async Task AcceptOpenPathLoopAsync(MainWindow win)
     {
-        while (true)
+        while (!_openPathServerStopping)
         {
             NamedPipeServerStream? server = null;
             try
             {
                 server = new NamedPipeServerStream(OpenPathPipe, PipeDirection.In, 32,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                lock (_openPathServerLock) _openPathServers.Add(server);
                 await server.WaitForConnectionAsync();
+                lock (_openPathServerLock) _openPathServers.Remove(server);
+                if (_openPathServerStopping) { server.Dispose(); return; }
+
                 _ = HandleOpenPathClientAsync(server, win);
                 server = null;   // 所有权交给连接处理任务
             }
             catch (Exception ex)
             {
                 FolderLog("server error " + ex.Message);
-                server?.Dispose();
+                if (server != null)
+                {
+                    lock (_openPathServerLock) _openPathServers.Remove(server);
+                    server.Dispose();
+                }
+                if (_openPathServerStopping) return;
                 await Task.Delay(200);
             }
         }
+    }
+
+    /// <summary>
+    /// 程序开始关闭时调用：停止接收新请求并释放单实例锁，
+    /// 让下一次「打开文件夹」立即由新进程接管，而不是被正在清理的旧进程吞掉。
+    /// </summary>
+    internal static void StopOpenPathServer()
+    {
+        _openPathServerStopping = true;
+
+        lock (_openPathServerLock)
+        {
+            foreach (var server in _openPathServers)
+            {
+                try { server.Dispose(); } catch { }
+            }
+            _openPathServers.Clear();
+        }
+
+        try { _instanceMutex?.ReleaseMutex(); } catch { }
+        try { _instanceMutex?.Dispose(); } catch { }
+        _instanceMutex = null;
+        FolderLog("open path server stopped");
     }
 
     private static async Task HandleOpenPathClientAsync(NamedPipeServerStream server, MainWindow win)

@@ -12,7 +12,7 @@
     <RootNamespace>FileFlow</RootNamespace>
     <ApplicationIcon>assets\fileflow.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.51.9</Version>
+    <Version>1.51.10</Version>
     <Product>千奈资源管理喵</Product>
     <AssemblyTitle>千奈资源管理喵</AssemblyTitle>
     <Company>FileFlow</Company>

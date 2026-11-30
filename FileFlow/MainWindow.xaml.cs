@@ -1354,13 +1354,18 @@ public partial class MainWindow : Window
             if (!exitShell) { e.Cancel = true; return; }
         }
 
-        if (!TransferCenter.IsRunning) return;
+        if (TransferCenter.IsRunning)
+        {
+            bool exit = ConfirmWindow.Ask(this,
+                "正在传输文件",
+                "退出会取消当前传输，已完成的文件会保留，正在写入的文件会被清理。确定退出吗？",
+                "", "退出");
+            if (!exit) { e.Cancel = true; return; }
+        }
 
-        bool exit = ConfirmWindow.Ask(this,
-            "正在传输文件",
-            "退出会取消当前传输，已完成的文件会保留，正在写入的文件会被清理。确定退出吗？",
-            "", "退出");
-        if (!exit) e.Cancel = true;
+        // 确认退出后立即让出「打开文件夹」接收权和单实例锁：
+        // 后续清理（私密空间临时文件、AList 等）期间，新请求由新进程直接接管。
+        App.StopOpenPathServer();
     }
 
     private void OnClosed(object? sender, EventArgs e)
