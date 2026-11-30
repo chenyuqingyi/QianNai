@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FileFlow.Models;
@@ -75,6 +76,9 @@ public partial class MainWindow : Window
     private string? _pendingShellOpen;
     private bool _loaded;
 
+    // 冷启动动画：窗口首次显示时淡入并让内容轻微上浮
+    private bool _launchAnimation;
+
     // 图标网格缩放 / PDF 会话
     private List<DriveVm> _drives = new();
     private double _tileSize = 96;
@@ -99,6 +103,10 @@ public partial class MainWindow : Window
         bool autoStartLaunch = Environment.GetCommandLineArgs().Skip(1)
             .Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
         if (autoStartLaunch && _state.StartMinimized) WindowState = WindowState.Minimized;
+
+        // 冷启动动画：窗口淡入 + 内容轻微上浮；最小化启动或系统关闭动画时跳过
+        _launchAnimation = WindowState != WindowState.Minimized && SystemParameters.ClientAreaAnimation;
+        if (_launchAnimation) Opacity = 0;
 
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -394,8 +402,32 @@ public partial class MainWindow : Window
     }
 
     // ============================================================ 启动
+
+    /// <summary>首次显示：窗口淡入，内容从下方轻微归位；最大化时只淡入。</summary>
+    private void PlayLaunchAnimation()
+    {
+        if (!_launchAnimation) return;
+        _launchAnimation = false;
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = ease,
+        });
+
+        if (WindowState == WindowState.Normal && Content is UIElement root)
+        {
+            var move = new TranslateTransform(0, 10);
+            root.RenderTransform = move;
+            move.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        PlayLaunchAnimation();
+
         string fallback = _state.LastPath ?? "";
 
         // 命令行传入路径时优先（用于“在新窗口中打开”）
