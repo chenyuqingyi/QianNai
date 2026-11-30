@@ -1,0 +1,1532 @@
+﻿<Window x:Class="FileFlow.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:FileFlow.Controls"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="千奈资源管理喵"
+        Icon="/assets/fileflow.ico"
+        WindowStyle="None"
+        Height="860" Width="1400" MinHeight="560" MinWidth="1080"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontSize="12.5"
+        WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        AllowDrop="True">
+
+    <!-- 自绘标题栏：保留系统拖拽/双击最大化/贴边与缩放热区，外观完全跟随应用主题 -->
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- 大图标尺寸（Ctrl+滚轮 在 16/48/96/256 四档间切换） -->
+        <sys:Double x:Key="TileWidth">120</sys:Double>
+        <sys:Double x:Key="TileHeight">148</sys:Double>
+        <sys:Double x:Key="TileThumb">96</sys:Double>
+        <sys:Double x:Key="TileThumbBox">104</sys:Double>
+        <sys:Double x:Key="TileFont">12</sys:Double>
+        <sys:Int32 x:Key="TileRequest">96</sys:Int32>
+
+        <!-- 小图标（16px）行内布局 -->
+        <sys:Double x:Key="SmallTileWidth">220</sys:Double>
+        <sys:Double x:Key="SmallTileHeight">26</sys:Double>
+
+        <!-- 平铺视图：48px 图标 + 名称/类型/大小 -->
+        <sys:Double x:Key="DetailTileWidth">268</sys:Double>
+        <sys:Double x:Key="DetailTileHeight">58</sys:Double>
+
+        <!-- 搜索范围分段按钮 -->
+        <Style x:Key="ScopeSeg" TargetType="Button">
+            <Setter Property="Height" Value="23" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFaintBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="5" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="active">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 详细信息行 -->
+        <Style x:Key="FileRow" TargetType="ListViewItem">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                        <Grid>
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Margin="0,1"
+                                    SnapsToDevicePixels="True" />
+                            <Border x:Name="hoverBd" Background="{DynamicResource HoverBrush}"
+                                    CornerRadius="6" Margin="0,1" Opacity="0" />
+                            <GridViewRowPresenter VerticalAlignment="Center"
+                                                  Columns="{TemplateBinding GridView.ColumnCollection}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinTopBgBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinBottomBgBrush}" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hoverBd"
+                                                              Storyboard.TargetProperty="Opacity"
+                                                              To="1" Duration="0:0:0.15" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="hoverBd"
+                                                              Storyboard.TargetProperty="Opacity"
+                                                              To="0" Duration="0:0:0.18" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 大图标卡片 -->
+        <Style x:Key="IconCard" TargetType="ListBoxItem">
+            <Setter Property="Width" Value="{DynamicResource TileWidth}" />
+            <Setter Property="Height" Value="{DynamicResource TileHeight}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="9" Margin="3"
+                                Padding="4,7,4,4">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinTopBgBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinBottomBgBrush}" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 列表（紧凑单行）容器 -->
+        <Style x:Key="CompactRow" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Margin="0,0,0,1"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinTopBgBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinBottomBgBrush}" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 视图面板 -->
+        <ItemsPanelTemplate x:Key="PanelTiles">
+            <controls:VirtualizingWrapPanel ItemWidth="{DynamicResource TileWidth}"
+                                            ItemHeight="{DynamicResource TileHeight}" />
+        </ItemsPanelTemplate>
+
+        <ItemsPanelTemplate x:Key="PanelCompact">
+            <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+
+        <!-- 小图标：多列网格，图标在左、名称在右 -->
+        <ItemsPanelTemplate x:Key="PanelSmallIcons">
+            <controls:VirtualizingWrapPanel ItemWidth="{DynamicResource SmallTileWidth}"
+                                            ItemHeight="{DynamicResource SmallTileHeight}" />
+        </ItemsPanelTemplate>
+
+        <!-- 平铺：多列网格，48px 图标 + 两行文字 -->
+        <ItemsPanelTemplate x:Key="PanelTilesView">
+            <controls:VirtualizingWrapPanel ItemWidth="{DynamicResource DetailTileWidth}"
+                                            ItemHeight="{DynamicResource DetailTileHeight}" />
+        </ItemsPanelTemplate>
+
+        <!-- 单元格模板 -->
+        <DataTemplate x:Key="CellDate">
+            <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellCreated">
+            <TextBlock Text="{Binding CreatedText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellAccessed">
+            <TextBlock Text="{Binding AccessedText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellTaken">
+            <TextBlock Text="{Binding DateTakenText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellTags">
+            <TextBlock Text="{Binding TagsText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding TagsText}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellRating">
+            <TextBlock Text="{Binding RatingText}" Foreground="{DynamicResource AccentBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellDimensions">
+            <TextBlock Text="{Binding DimensionsText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellDuration">
+            <TextBlock Text="{Binding DurationText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellAuthors">
+            <TextBlock Text="{Binding AuthorsText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding AuthorsText}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellType">
+            <TextBlock Text="{Binding TypeText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,0,0"
+                       TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellSize">
+            <TextBlock Text="{Binding SizeText}" Foreground="{DynamicResource TextDimBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" HorizontalAlignment="Right"
+                       Margin="0,0,12,0" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellPath">
+            <TextBlock Text="{Binding ParentText}" Foreground="{DynamicResource TextFaintBrush}"
+                       FontSize="11.5" VerticalAlignment="Center" Margin="9,0,4,0"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding ParentText}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="CellName">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <CheckBox Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center"
+                          IsChecked="{Binding Check, UpdateSourceTrigger=PropertyChanged}"
+                          Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}"
+                          Checked="Pick_Changed" Unchecked="Pick_Changed" Click="Pick_Click" />
+
+                <Image Grid.Column="1" Source="{Binding Icon}" Width="18" Height="18" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+
+                <TextBlock x:Name="NameText" Grid.Column="2" Text="{Binding DisplayName}" Margin="9,0,6,0"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <!-- 云文件（OneDrive 等）占位标记 -->
+                <TextBlock Grid.Column="3" Text="{Binding CloudText}" FontSize="10"
+                           VerticalAlignment="Center" Margin="0,0,6,0"
+                           Foreground="{DynamicResource TextFaintBrush}" />
+
+                <TextBox x:Name="NameEdit" Grid.Column="2" Margin="5,0,5,0" Height="23" Padding="4,0"
+                         Style="{StaticResource Field}" Visibility="Collapsed"
+                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path x:Name="LockMark" Data="{StaticResource Ico.Lock}" Stretch="Uniform"
+                          Width="10" Height="10"
+                          Stroke="{DynamicResource TextDimBrush}" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Margin="0,0,7,0" Visibility="Collapsed" />
+                    <Path x:Name="PinMark" Data="{StaticResource Ico.Up}" Stretch="Uniform"
+                          Width="11" Height="11"
+                          Stroke="{DynamicResource PinTopInkBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          VerticalAlignment="Center" Margin="0,0,9,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockMark" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="NameText" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="NameEdit" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Up}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinTopInkBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Down}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinBottomInkBrush}" />
+                                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 大图标内容 -->
+        <DataTemplate x:Key="IconCell">
+            <Grid>
+                <StackPanel>
+                    <Grid Height="{DynamicResource TileThumbBox}">
+                        <controls:ThumbnailImage SourcePath="{Binding FullPath}" IsFolder="{Binding IsDir}"
+                                                 Fallback="{Binding Icon}"
+                                                 RequestSize="{DynamicResource TileRequest}"
+                                                 Width="{DynamicResource TileThumb}"
+                                                 Height="{DynamicResource TileThumb}"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center" />
+                        <Path x:Name="PinMark" Data="{StaticResource Ico.Up}" Stretch="Uniform"
+                              Width="11" Height="11"
+                              Stroke="{DynamicResource PinTopInkBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,6,0"
+                              Visibility="Collapsed" />
+                        <Path x:Name="LockMark" Data="{StaticResource Ico.Lock}" Stretch="Uniform"
+                              Width="13" Height="13"
+                              Stroke="{DynamicResource TextDimBrush}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,5,4"
+                              Visibility="Collapsed" />
+                    </Grid>
+                    <TextBlock x:Name="Label" Text="{Binding DisplayName}" TextWrapping="Wrap" TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis" FontSize="{DynamicResource TileFont}"
+                               LineHeight="14" MaxHeight="28" Margin="0,4,0,0"
+                               Foreground="{DynamicResource TextBrush}" />
+                    <TextBox x:Name="IconEdit" Visibility="Collapsed" Height="22" Padding="3,0"
+                             Style="{StaticResource Field}" FontSize="11.5"
+                             Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+                <CheckBox HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2,2,0,0" Width="16" Height="16"
+                          IsChecked="{Binding Check, UpdateSourceTrigger=PropertyChanged}"
+                          Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}"
+                          Checked="Pick_Changed" Unchecked="Pick_Changed" Click="Pick_Click" />
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockMark" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="IconEdit" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Up}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinTopInkBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Down}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinBottomInkBrush}" />
+                                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 图标卡片外层（供代码切换 ItemsTemplate 用） -->
+        <DataTemplate x:Key="TileCell">
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource IconCell}" />
+        </DataTemplate>
+
+        <!-- 列表视图的紧凑单行 -->
+        <DataTemplate x:Key="CompactCell">
+            <Grid Margin="8,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <CheckBox Width="15" Height="15" Margin="0,0,7,0" VerticalAlignment="Center"
+                          IsChecked="{Binding Check, UpdateSourceTrigger=PropertyChanged}"
+                          Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}"
+                          Checked="Pick_Changed" Unchecked="Pick_Changed" Click="Pick_Click" />
+
+                <Image Grid.Column="1" Source="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+
+                <TextBlock x:Name="RowLabel" Grid.Column="2" Text="{Binding DisplayName}" Margin="8,0,8,0"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <TextBox x:Name="RowEdit" Grid.Column="2" Margin="5,0,8,0" Height="21" Padding="3,0"
+                         Style="{StaticResource Field}" FontSize="11.5" Visibility="Collapsed"
+                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path x:Name="LockMark" Data="{StaticResource Ico.Lock}" Stretch="Uniform"
+                          Width="10" Height="10"
+                          Stroke="{DynamicResource TextDimBrush}" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Margin="0,0,7,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <Path x:Name="PinMark" Data="{StaticResource Ico.Up}" Stretch="Uniform"
+                          Width="10" Height="10"
+                          Stroke="{DynamicResource PinTopInkBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <TextBlock Text="{Binding SizeText}" FontSize="11.5" MinWidth="62"
+                               TextAlignment="Right" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFaintBrush}" />
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockMark" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="RowLabel" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="RowEdit" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Up}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinTopInkBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Down}" />
+                                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinBottomInkBrush}" />
+                                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 小图标（16px）单行：图标在左、名称在右 -->
+        <DataTemplate x:Key="SmallIconCell">
+            <Grid Margin="7,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <CheckBox Width="15" Height="15" Margin="0,0,7,0" VerticalAlignment="Center"
+                          IsChecked="{Binding Check, UpdateSourceTrigger=PropertyChanged}"
+                          Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}"
+                          Checked="Pick_Changed" Unchecked="Pick_Changed" Click="Pick_Click" />
+
+                <Image Grid.Column="1" Source="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+
+                <TextBlock x:Name="SmallLabel" Grid.Column="2" Text="{Binding DisplayName}" Margin="7,0,6,0"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                <TextBox x:Name="SmallEdit" Grid.Column="2" Margin="5,0,5,0" Height="21" Padding="3,0"
+                         Style="{StaticResource Field}" FontSize="11.5" Visibility="Collapsed"
+                         Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path x:Name="LockMark" Data="{StaticResource Ico.Lock}" Stretch="Uniform"
+                          Width="10" Height="10"
+                          Stroke="{DynamicResource TextDimBrush}" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <Path x:Name="PinMark" Data="{StaticResource Ico.Up}" Stretch="Uniform"
+                          Width="10" Height="10"
+                          Stroke="{DynamicResource PinTopInkBrush}" StrokeThickness="2"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                </StackPanel>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockMark" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="SmallLabel" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="SmallEdit" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Top">
+                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Up}" />
+                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinTopInkBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Down}" />
+                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinBottomInkBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 平铺：48px 图标 + 名称 / 类型 / 大小 两行 -->
+        <DataTemplate x:Key="TilesCell">
+            <Grid Margin="8,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <CheckBox Width="15" Height="15" Margin="0,0,7,0" VerticalAlignment="Center"
+                          IsChecked="{Binding Check, UpdateSourceTrigger=PropertyChanged}"
+                          Visibility="{Binding ShowCheck, Converter={StaticResource BoolToVis}}"
+                          Checked="Pick_Changed" Unchecked="Pick_Changed" Click="Pick_Click" />
+
+                <controls:ThumbnailImage Grid.Column="1" SourcePath="{Binding FullPath}" IsFolder="{Binding IsDir}"
+                                         Fallback="{Binding Icon}" RequestSize="48"
+                                         Width="48" Height="48" VerticalAlignment="Center" />
+
+                <Grid Grid.Column="2" Margin="9,0,4,0" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="TileLabel" Text="{Binding DisplayName}" FontSize="12.5"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                    <TextBox x:Name="TileEdit" Grid.ColumnSpan="2" Height="21" Padding="3,0"
+                             Style="{StaticResource Field}" FontSize="11.5" Visibility="Collapsed"
+                             Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock x:Name="TileMeta" Grid.Row="1" Text="{Binding TypeText}"
+                               Margin="0,3,8,0" FontSize="11"
+                               Foreground="{DynamicResource TextFaintBrush}"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SizeText}"
+                               Margin="0,3,0,0" FontSize="11" VerticalAlignment="Bottom"
+                               Foreground="{DynamicResource TextFaintBrush}" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path x:Name="LockMark" Data="{StaticResource Ico.Lock}"
+                              Stretch="Uniform" Width="10" Height="10"
+                              Stroke="{DynamicResource TextDimBrush}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <Path x:Name="PinMark" Data="{StaticResource Ico.Up}"
+                              Stretch="Uniform" Width="10" Height="10"
+                              Stroke="{DynamicResource PinTopInkBrush}" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                    <Setter TargetName="LockMark" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="TileLabel" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="TileEdit" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Top">
+                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Up}" />
+                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinTopInkBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                    <Setter TargetName="PinMark" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="PinMark" Property="Data" Value="{StaticResource Ico.Down}" />
+                    <Setter TargetName="PinMark" Property="Stroke" Value="{DynamicResource PinBottomInkBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 平铺视图容器 -->
+        <Style x:Key="TilesRow" TargetType="ListBoxItem">
+            <Setter Property="Height" Value="{DynamicResource DetailTileHeight}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="6" Margin="0,0,0,1"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Pin}" Value="Top">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinTopBgBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Pin}" Value="Bottom">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinBottomBgBrush}" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="CaptionRow" Height="42" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SidebarCol" Width="238" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ==================== 自定义标题栏 ==================== -->
+        <Border x:Name="CaptionBar" Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource LineSoftBrush}" BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Image Source="/assets/fileflow.ico" Width="16" Height="16"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Margin="8,0,0,0" FontSize="11.5"
+                               Foreground="{DynamicResource TextDimBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <!-- 快速搜索：与工具栏搜索框双向同步 -->
+                <Border x:Name="TitleSearchHost" Grid.Column="1" Height="26" Width="210"
+                        CornerRadius="6" VerticalAlignment="Center" Margin="0,0,8,0"
+                        Background="{DynamicResource InputBrush}"
+                        BorderBrush="{DynamicResource LineSoftBrush}" BorderThickness="1"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                              Data="{StaticResource Ico.Search}" Width="11" Height="11"
+                              Margin="8,0,0,0" VerticalAlignment="Center"
+                              Stroke="{DynamicResource TextFaintBrush}" />
+                        <TextBox x:Name="TitleSearchBox" Grid.Column="1" BorderThickness="0"
+                                 Background="Transparent" VerticalContentAlignment="Center"
+                                 Foreground="{DynamicResource TextBrush}"
+                                 CaretBrush="{DynamicResource TextBrush}" FontSize="11.5"
+                                 Margin="6,0,6,0" TextChanged="TitleSearchBox_TextChanged"
+                                 KeyDown="TitleSearchBox_KeyDown" />
+                        <TextBlock x:Name="TitleSearchHint" Grid.Column="1" Text="快速搜索"
+                                   Margin="7,0,6,0" VerticalAlignment="Center" FontSize="11.5"
+                                   IsHitTestVisible="False"
+                                   Foreground="{DynamicResource TextFaintBrush}" />
+                    </Grid>
+                </Border>
+
+                <Button x:Name="TitleThemeBtn" Grid.Column="2" Style="{StaticResource ToolButton}"
+                        Width="28" Height="28" Margin="0,0,2,0" Click="TitleTheme_Click"
+                        ToolTip="主题"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Path x:Name="TitleThemeIcon" Style="{StaticResource BtnIcon}"
+                          Data="{StaticResource Ico.Moon}" Width="14" Height="14" />
+                </Button>
+
+                <Button x:Name="TitleSettingsBtn" Grid.Column="3" Style="{StaticResource ToolButton}"
+                        Width="28" Height="28" Margin="0,0,4,0" Click="SettingsButton_Click"
+                        ToolTip="设置"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Settings}"
+                          Width="14" Height="14" />
+                </Button>
+
+                <StackPanel Grid.Column="4" Orientation="Horizontal"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="CaptionMinBtn" Style="{StaticResource CaptionButton}"
+                            Click="CaptionMin_Click" ToolTip="最小化"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.WinMin}"
+                              Width="10" Height="10" />
+                    </Button>
+                    <Button x:Name="CaptionMaxBtn" Style="{StaticResource CaptionButton}"
+                            Click="CaptionMax_Click" ToolTip="最大化"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Grid Width="10" Height="10">
+                            <Path x:Name="MaxGlyph" Style="{StaticResource BtnIcon}"
+                                  Data="{StaticResource Ico.WinMax}" Width="10" Height="10" />
+                            <Path x:Name="RestoreGlyph" Style="{StaticResource BtnIcon}"
+                                  Data="{StaticResource Ico.WinRestore}" Width="10" Height="10"
+                                  Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
+                    <Button x:Name="CaptionCloseBtn" Style="{StaticResource CaptionCloseButton}"
+                            Click="CaptionClose_Click" ToolTip="关闭"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Close}"
+                              Width="10" Height="10" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ==================== 侧栏 ==================== -->
+        <Border x:Name="SidebarHost" Grid.Row="1" Grid.Column="0" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
+                AllowDrop="True"
+                DragOver="Sidebar_DragOver" DragLeave="Sidebar_DragLeave" Drop="Sidebar_Drop"
+                PreviewMouseDown="Sidebar_PreviewMouseDown"
+                PreviewMouseRightButtonDown="Sidebar_RightDown">
+            <DockPanel>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,2,8,10">
+                    <StackPanel>
+                        <StackPanel x:Name="QuickSection">
+                            <TextBlock Text="常用位置" Style="{StaticResource SectionLabel}" />
+                        <ItemsControl x:Name="QuickList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SideItemButton}" CommandParameter="{Binding Path}"
+                                            Click="SideNav_Click" Margin="0,0,0,1">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Style="{StaticResource IconPath}" Data="{Binding Icon}"
+                                                  Width="15" Height="15" />
+                                            <TextBlock Text="{Binding Name}" Margin="8,0,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="VaultSection">
+                            <TextBlock Text="私密空间" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                        <Button x:Name="VaultBtn" Style="{StaticResource SideItemButton}"
+                                Click="Vault_Click" Margin="0,0,0,1"
+                                ToolTip="密码保护；锁定后本机其他程序无法读取该目录">
+                            <DockPanel LastChildFill="True">
+                                <Path x:Name="VaultIcon" DockPanel.Dock="Left" Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Ico.Lock}" Width="15" Height="15"
+                                      Stroke="{DynamicResource AccentBrush}" />
+                                <TextBlock x:Name="VaultState" DockPanel.Dock="Right" Text="已锁定"
+                                           FontSize="10.5" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFaintBrush}" />
+                                <TextBlock Text="私密空间" Margin="8,0,6,0" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </Button>
+                        </StackPanel>
+
+                        <StackPanel x:Name="FavSection">
+                            <TextBlock Text="收藏" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                        <ItemsControl x:Name="FavList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SideItemButton}" CommandParameter="{Binding Path}"
+                                            Click="SideNav_Click" Margin="0,0,0,1">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Style="{StaticResource IconPath}"
+                                                  Data="{StaticResource Ico.Star}" Width="14" Height="14"
+                                                  Stroke="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{Binding Name}" Margin="8,0,0,0"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="FavEmpty" Text="右键文件夹可加入收藏" FontSize="10.5"
+                                   Foreground="{DynamicResource TextFaintBrush}" Margin="9,2,0,0" />
+
+                        </StackPanel>
+
+                        <StackPanel x:Name="NetSection">
+                        <TextBlock Text="云盘 / NAS" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                        <ItemsControl x:Name="NetList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SideItemButton}" CommandParameter="{Binding Path}"
+                                            Click="SideNav_Click" Margin="0,0,0,1"
+                                            ToolTip="{Binding Path}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Style="{StaticResource IconPath}"
+                                                  Data="{StaticResource Ico.Cloud}" Width="14" Height="14"
+                                                  Stroke="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{Binding Name}" Margin="8,0,0,0"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="NetEmpty" Text="在设置中添加云盘或 NAS 目录" FontSize="10.5"
+                                   Foreground="{DynamicResource TextFaintBrush}" Margin="9,2,0,0" />
+
+                        </StackPanel>
+
+                        <StackPanel x:Name="TreeSection">
+                            <Button x:Name="TreeToggle" Click="TreeToggle_Click" Cursor="Hand"
+                                    Style="{StaticResource SectionToggle}"
+                                    Background="Transparent" BorderThickness="0" Padding="0"
+                                    HorizontalContentAlignment="Left" FocusVisualStyle="{x:Null}"
+                                    Margin="8,14,8,5" ToolTip="收起 / 展开文件夹树">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path x:Name="TreeChevron" Data="{StaticResource Ico.ChevronDown}"
+                                          Stretch="Uniform" Width="9" Height="9"
+                                          Stroke="{DynamicResource TextFaintBrush}" StrokeThickness="2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" VerticalAlignment="Center" />
+                                    <TextBlock Text="文件夹树" Style="{StaticResource SectionLabel}"
+                                               Margin="5,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Border x:Name="TreeHost" Height="210" Margin="0,0,0,2" CornerRadius="7"
+                                    Background="{DynamicResource Surface2Brush}">
+                                <TreeView x:Name="FolderTree" Style="{StaticResource FolderTree}"
+                                          Padding="4,4,2,4"
+                                          SelectedItemChanged="FolderTree_SelectedChanged" />
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="RecentSection">
+                            <TextBlock Text="最近访问" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                            <ItemsControl x:Name="RecentList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource SideItemButton}" CommandParameter="{Binding Path}"
+                                                Click="SideNav_Click" Margin="0,0,0,1" ToolTip="{Binding Path}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Style="{StaticResource IconPath}"
+                                                      Data="{Binding Icon}" Width="14" Height="14"
+                                                      Stroke="{DynamicResource TextFaintBrush}" />
+                                                <TextBlock Text="{Binding Name}" Margin="8,0,0,0"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel x:Name="SystemSection">
+                            <TextBlock Text="系统位置" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                        <Button Style="{StaticResource SideItemButton}" CommandParameter="shell:RecycleBinFolder"
+                                Click="SideNav_Click" Margin="0,0,0,1" ToolTip="回收站：可还原 / 清空">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Ico.Trash}" Width="14" Height="14"
+                                      Stroke="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="回收站" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SideItemButton}" CommandParameter="shell:ControlPanelFolder"
+                                Click="SideNav_Click" Margin="0,0,0,1" ToolTip="控制面板">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Ico.Monitor}" Width="14" Height="14"
+                                      Stroke="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="控制面板" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Button>
+
+                        </StackPanel>
+
+                        <StackPanel x:Name="DrivesSection">
+                            <TextBlock Text="此电脑" Style="{StaticResource SectionLabel}" Margin="8,14,8,5" />
+                        <ItemsControl x:Name="DriveList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource SideItemButton}" CommandParameter="{Binding Path}"
+                                            Click="SideNav_Click" Height="Auto" Padding="8,6,8,7"
+                                            Margin="0,0,0,1">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Width="17" Height="17" CornerRadius="4"
+                                                        Background="{DynamicResource Surface2Brush}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Letter}" FontSize="9.5"
+                                                               FontWeight="Bold" HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextDimBrush}" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Label}" Margin="7,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <ProgressBar Style="{StaticResource ThinBar}" Margin="0,5,0,0"
+                                                         Value="{Binding UsedPercent, Mode=OneWay}" />
+                                            <Grid Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding FreeText}" FontSize="9.5"
+                                                           Foreground="{DynamicResource TextFaintBrush}"
+                                                           HorizontalAlignment="Left" />
+                                                <TextBlock Text="{Binding TotalText}" FontSize="9.5"
+                                                           Foreground="{DynamicResource TextFaintBrush}"
+                                                           HorizontalAlignment="Right" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- ==================== 主区域 ==================== -->
+        <Grid Grid.Row="1" Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 标签栏 -->
+            <Border Grid.Row="0" Height="34" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+                <Grid Margin="8,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="TabPanel" Orientation="Horizontal" VerticalAlignment="Bottom" />
+                    </ScrollViewer>
+
+                    <Button Grid.Column="1" x:Name="NewTabBtn" Style="{StaticResource ToolButton}"
+                            Width="24" Height="24" Margin="4,0,0,0" VerticalAlignment="Center"
+                            Click="NewTab_Click" ToolTip="新建标签页 (Ctrl+T)">
+                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Plus}" Width="12" Height="12" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- 工具栏 -->
+            <Border Grid.Row="1" Height="52" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
+                <Grid Margin="12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BackBtn" Style="{StaticResource ToolButton}" Click="Back_Click"
+                                PreviewMouseRightButtonDown="HistoryMenu"
+                                ToolTip="后退 (Alt+←)　右键查看历史">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Back}" />
+                        </Button>
+                        <Button x:Name="FwdBtn" Style="{StaticResource ToolButton}" Click="Forward_Click"
+                                PreviewMouseRightButtonDown="HistoryMenu"
+                                ToolTip="前进 (Alt+→)　右键查看历史">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Forward}" />
+                        </Button>
+                        <Button x:Name="UpBtn" Style="{StaticResource ToolButton}" Click="Up_Click"
+                                ToolTip="上一级 (Backspace)">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Up}" />
+                        </Button>
+                        <Button x:Name="RefreshBtn" Style="{StaticResource ToolButton}" Click="Refresh_Click"
+                                ToolTip="刷新 (F5)">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Refresh}" />
+                        </Button>
+                        <Border Width="1" Height="20" Background="{DynamicResource LineBrush}"
+                                Margin="8,0" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Height="31" Margin="8,0" CornerRadius="7"
+                            Background="{DynamicResource Surface2Brush}" BorderThickness="1"
+                            BorderBrush="Transparent" x:Name="PathHost" MouseLeftButtonDown="PathHost_Click"
+                            AllowDrop="True"
+                            DragOver="PathHost_DragOver" DragLeave="PathHost_DragLeave" Drop="PathHost_Drop">
+                        <Grid>
+                            <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Disabled" Margin="4,0">
+                                <StackPanel x:Name="CrumbPanel" Orientation="Horizontal"
+                                            VerticalAlignment="Center" />
+                            </ScrollViewer>
+                            <TextBox x:Name="PathBox" Style="{StaticResource Field}" Visibility="Collapsed"
+                                     BorderThickness="0" Background="Transparent" Height="29"
+                                     FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                     TextChanged="PathBox_TextChanged"
+                                     KeyDown="PathBox_KeyDown" LostKeyboardFocus="PathBox_LostFocus" />
+
+                            <!-- 路径输入建议：最近访问 + 当前目录的子文件夹 -->
+                            <Popup x:Name="PathSuggestPopup" Placement="Bottom" StaysOpen="False"
+                                   PlacementTarget="{Binding ElementName=PathHost}" AllowsTransparency="True"
+                                   PopupAnimation="Fade">
+                                <Border Background="{DynamicResource SurfaceBrush}"
+                                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                        CornerRadius="8" Margin="0,4,0,0" MinWidth="360" MaxHeight="260"
+                                        Padding="3">
+                                    <ListBox x:Name="PathSuggestList" Background="Transparent"
+                                             BorderThickness="0" MaxHeight="250"
+                                             MouseDoubleClick="PathSuggest_DoubleClick"
+                                             KeyDown="PathSuggest_KeyDown">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="7,4">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" />
+                                                    <TextBlock Text="{Binding Path}" FontSize="10"
+                                                               Foreground="{DynamicResource TextFaintBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="ScopeHost" Height="31" CornerRadius="7" Padding="2"
+                                Background="{DynamicResource Surface2Brush}"
+                                BorderBrush="Transparent" BorderThickness="1" Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ScopeBtnFolder" Content="本层" Style="{StaticResource ScopeSeg}"
+                                        CommandParameter="folder" Click="ScopeSeg_Click"
+                                        ToolTip="只筛选当前文件夹（边打字边过滤）" />
+                                <Button x:Name="ScopeBtnDeep" Content="子目录" Style="{StaticResource ScopeSeg}"
+                                        CommandParameter="deep" Click="ScopeSeg_Click"
+                                        ToolTip="递归搜索当前文件夹的子目录" />
+                                <Button x:Name="ScopeBtnGlobal" Content="全盘" Style="{StaticResource ScopeSeg}"
+                                        CommandParameter="global" Click="ScopeSeg_Click"
+                                        ToolTip="查询 Windows 搜索索引，跨所有硬盘" />
+                                <Button x:Name="ScopeBtnTool" Content="工具" Style="{StaticResource ScopeSeg}"
+                                        CommandParameter="tool" Click="ScopeSeg_Click"
+                                        ToolTip="调用外部搜索工具（如 Everything 的 es.exe），在 设置 → 浏览 里配置" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Height="31" Width="190" CornerRadius="7" Background="{DynamicResource Surface2Brush}"
+                                BorderThickness="1" BorderBrush="Transparent" x:Name="SearchHost"
+                                Margin="0,0,6,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Style="{StaticResource IconPath}"
+                                      Data="{StaticResource Ico.Search}" Width="13" Height="13"
+                                      Margin="9,0,0,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0"
+                                         Background="Transparent" VerticalContentAlignment="Center"
+                                         Foreground="{DynamicResource TextBrush}"
+                                         CaretBrush="{DynamicResource TextBrush}" FontSize="12"
+                                         Margin="7,0,6,0" TextChanged="SearchBox_TextChanged" />
+                                <TextBlock x:Name="SearchHint" Grid.Column="1" Text="搜索当前文件夹"
+                                           Margin="8,0,6,0" VerticalAlignment="Center" FontSize="12"
+                                           IsHitTestVisible="False"
+                                           Foreground="{DynamicResource TextFaintBrush}" />
+                                <!-- 搜索筛选 + 历史 -->
+                                <Button x:Name="SearchFilterBtn" Grid.Column="2" Width="24" Height="24"
+                                        Style="{StaticResource GhostButton}" Margin="0,0,3,0"
+                                        Padding="0" ToolTip="搜索筛选与历史"
+                                        Click="SearchFilter_Click">
+                                    <Path Style="{StaticResource IconPath}" Data="{StaticResource Ico.Sort}"
+                                          Width="12" Height="12" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <Border Width="1" Height="20" Background="{DynamicResource LineBrush}"
+                                Margin="8,0" VerticalAlignment="Center" />
+
+                        <!-- 分体按钮：左键切换视图，右侧箭头选择视图与分组 -->
+                        <Border x:Name="ViewSplit" Width="48" Height="30" CornerRadius="7"
+                                PreviewMouseRightButtonDown="ViewMenu">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="Tag" Value="active">
+                                            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="30" />
+                                    <ColumnDefinition Width="1" />
+                                    <ColumnDefinition Width="17" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button x:Name="ViewBtn" Grid.Column="0" Style="{StaticResource SplitPart}"
+                                        Click="ViewBtn_Click" ToolTip="切换视图 (Ctrl+1)">
+                                    <Path x:Name="ViewIcon" Style="{StaticResource BtnIcon}"
+                                          Data="{StaticResource Ico.Grid}" />
+                                </Button>
+
+                                <Border Grid.Column="1" Width="1" Height="14" CornerRadius="0.5"
+                                        Background="{DynamicResource LineBrush}" VerticalAlignment="Center" />
+
+                                <Button x:Name="ViewMenuBtn" Grid.Column="2" Style="{StaticResource SplitPart}"
+                                        Click="ViewMenuBtn_Click" ToolTip="选择视图与分组">
+                                    <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.ChevronDown}"
+                                          Width="13" Height="13" />
+                                </Button>
+                            </Grid>
+                        </Border>
+                        <Button x:Name="SortBtn" Style="{StaticResource ToolButton}" Click="SortBtn_Click"
+                                ToolTip="排序方式">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Sort}" />
+                        </Button>
+                        <Button x:Name="PreviewBtn" Style="{StaticResource ToolButton}" Click="PreviewBtn_Click"
+                                ToolTip="预览面板 (Ctrl+P)">
+                            <Path x:Name="PreviewIcon" Style="{StaticResource BtnIcon}"
+                                  Data="{StaticResource Ico.Eye}" />
+                        </Button>
+                        <Button x:Name="DualBtn" Style="{StaticResource ToolButton}" Click="Dual_Click"
+                                ToolTip="双栏模式">
+                            <Path x:Name="DualIcon" Style="{StaticResource BtnIcon}"
+                                  Data="{StaticResource Ico.Split}" />
+                        </Button>
+                        <Button x:Name="MultiBtn" Style="{StaticResource ToolButton}" Click="MultiBtn_Click"
+                                ToolTip="多选模式 (Ctrl+M)：单击勾选，批量操作">
+                            <Path x:Name="MultiIcon" Style="{StaticResource BtnIcon}"
+                                  Data="{StaticResource Ico.Check}" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 列表 + 预览 -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="320" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition x:Name="PreviewCol" Width="312" MinWidth="240" />
+                </Grid.ColumnDefinitions>
+
+                <Grid x:Name="ListHost" Grid.Column="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="LeftCol" Width="*" MinWidth="280" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition x:Name="RightCol" Width="0" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid x:Name="LeftPane" Grid.Column="0"
+                          PreviewMouseDown="LeftPane_PreviewMouseDown">
+                        <ListView x:Name="FileList"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              SelectionMode="Extended"
+                              ItemContainerStyle="{StaticResource FileRow}"
+                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel"
+                              VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                              MouseDoubleClick="List_MouseDoubleClick"
+                              SelectionChanged="List_SelectionChanged"
+                              PreviewKeyDown="List_PreviewKeyDown"
+                              PreviewMouseDown="List_PreviewMouseDownAny"
+                              PreviewMouseLeftButtonDown="List_PreviewMouseDown"
+                              PreviewMouseMove="List_PreviewMouseMove"
+                              PreviewMouseRightButtonDown="List_PreviewRightDown"
+                              PreviewMouseLeftButtonUp="List_PreviewMouseUp"
+                              AllowDrop="True"
+                              DragOver="List_DragOver"
+                              Drop="List_Drop"
+                              Padding="12,0,0,0"
+                              Margin="6,2,4,0">
+                        <ListView.View>
+                            <GridView ColumnHeaderContainerStyle="{StaticResource ColHeader}">
+                                <GridViewColumn x:Name="ColName" Header="名称" Width="460"
+                                                CellTemplate="{StaticResource CellName}" />
+                                <GridViewColumn x:Name="ColModified" Header="修改日期" Width="152"
+                                                CellTemplate="{StaticResource CellDate}" />
+                                <GridViewColumn x:Name="ColCreated" Header="创建日期" Width="152"
+                                                CellTemplate="{StaticResource CellCreated}" />
+                                <GridViewColumn x:Name="ColAccessed" Header="访问日期" Width="152"
+                                                CellTemplate="{StaticResource CellAccessed}" />
+                                <GridViewColumn x:Name="ColTaken" Header="拍摄日期" Width="152"
+                                                CellTemplate="{StaticResource CellTaken}" />
+                                <GridViewColumn x:Name="ColTags" Header="标签" Width="120"
+                                                CellTemplate="{StaticResource CellTags}" />
+                                <GridViewColumn x:Name="ColRating" Header="评级" Width="72"
+                                                CellTemplate="{StaticResource CellRating}" />
+                                <GridViewColumn x:Name="ColDimensions" Header="尺寸" Width="100"
+                                                CellTemplate="{StaticResource CellDimensions}" />
+                                <GridViewColumn x:Name="ColDuration" Header="时长" Width="80"
+                                                CellTemplate="{StaticResource CellDuration}" />
+                                <GridViewColumn x:Name="ColAuthors" Header="作者" Width="120"
+                                                CellTemplate="{StaticResource CellAuthors}" />
+                                <GridViewColumn x:Name="ColType" Header="类型" Width="132"
+                                                CellTemplate="{StaticResource CellType}" />
+                                <GridViewColumn x:Name="ColSize" Header="大小" Width="96"
+                                                CellTemplate="{StaticResource CellSize}" />
+                                <GridViewColumn x:Name="ColPath" Header="位置" Width="260"
+                                                CellTemplate="{StaticResource CellPath}" />
+                            </GridView>
+                        </ListView.View>
+                        <ListView.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <Border Padding="6,9,8,5" Margin="0,4,0,0"
+                                                BorderBrush="{DynamicResource LineSoftBrush}"
+                                                BorderThickness="0,0,0,1">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextDimBrush}" />
+                                                <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
+                                                           FontSize="11" Margin="5,0,0,0"
+                                                           Foreground="{DynamicResource TextFaintBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListView.GroupStyle>
+                    </ListView>
+
+                    <ListBox x:Name="IconList" Visibility="Collapsed"
+                             Background="Transparent" BorderThickness="0"
+                             SelectionMode="Extended"
+                             ItemContainerStyle="{StaticResource IconCard}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             MouseDoubleClick="List_MouseDoubleClick"
+                             SelectionChanged="List_SelectionChanged"
+                             PreviewKeyDown="List_PreviewKeyDown"
+                             PreviewMouseDown="List_PreviewMouseDownAny"
+                             PreviewMouseLeftButtonDown="List_PreviewMouseDown"
+                             PreviewMouseMove="List_PreviewMouseMove"
+                             PreviewMouseRightButtonDown="List_PreviewRightDown"
+                             PreviewMouseLeftButtonUp="List_PreviewMouseUp"
+                             AllowDrop="True"
+                             DragOver="List_DragOver"
+                             Drop="List_Drop"
+                             Padding="12,0,0,0"
+                             Margin="10,6,4,0" />
+
+
+                    <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                IsHitTestVisible="False" Visibility="Collapsed">
+                        <Path Data="{StaticResource Ico.Folder}" Stretch="Uniform" Width="46" Height="46"
+                              Stroke="{DynamicResource TextFaintBrush}" StrokeThickness="1" Opacity="0.45"
+                              HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyText" Text="这个文件夹是空的" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource TextFaintBrush}" FontSize="12.5"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+
+                    <Canvas x:Name="MarqueeLayer" IsHitTestVisible="False" ClipToBounds="True">
+                        <Rectangle x:Name="MarqueeRect" Visibility="Collapsed"
+                                   Fill="#265B8CF7" Stroke="{DynamicResource AccentBrush}"
+                                   StrokeThickness="1" />
+                    </Canvas>
+
+                    <Border x:Name="LoadingChip" Background="{DynamicResource Surface2Brush}" CornerRadius="7"
+                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="10,5"
+                            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
+                            Visibility="Collapsed">
+                        <TextBlock Text="正在读取…" FontSize="11" Foreground="{DynamicResource TextDimBrush}" />
+                    </Border>
+
+                    <!-- 双栏时标示当前焦点面板 -->
+                    <Border x:Name="LeftFocusBorder" BorderThickness="2" CornerRadius="6"
+                            BorderBrush="{DynamicResource AccentBrush}" IsHitTestVisible="False"
+                            Visibility="Collapsed" Margin="1" />
+                    </Grid>
+
+                    <GridSplitter x:Name="DualSplitter" Grid.Column="1" Width="5"
+                                  HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                                  Background="{DynamicResource LineSoftBrush}" ResizeBehavior="PreviousAndNext"
+                                  ResizeDirection="Columns" ShowsPreview="False"
+                                  Cursor="SizeWE" Visibility="Collapsed" />
+
+                    <Grid x:Name="RightPane" Grid.Column="2" Visibility="Collapsed" />
+                </Grid>
+
+                <GridSplitter x:Name="PreviewSplitter" Grid.Column="1" Width="5"
+                              HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                              Background="Transparent" ResizeBehavior="PreviousAndNext"
+                              ResizeDirection="Columns" ShowsPreview="False"
+                              Cursor="SizeWE" Visibility="Collapsed"
+                              DragCompleted="PreviewSplitter_DragCompleted" />
+
+                <!-- 预览面板 -->
+                <Border x:Name="PreviewHost" Grid.Column="2" Visibility="Collapsed"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="14,11,8,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PreviewTitle" Text="预览" FontSize="12" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="PreviewTabBtn" Content="预览" Style="{StaticResource GhostButton}"
+                                        Height="22" Padding="7,0" FontSize="11" Click="PreviewTab_Click" />
+                                <Button x:Name="DetailTabBtn" Content="详情" Style="{StaticResource GhostButton}"
+                                        Height="22" Padding="7,0" FontSize="11" Click="DetailTab_Click" />
+                                <Button Style="{StaticResource ToolButton}" Width="24" Height="24"
+                                        Click="PreviewBtn_Click" ToolTip="关闭预览">
+                                    <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Close}"
+                                          Width="12" Height="12" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="14,0,14,8">
+                            <ScrollViewer x:Name="PreviewImageScroll" Visibility="Collapsed"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <Image x:Name="PreviewImage" Stretch="Uniform" StretchDirection="DownOnly"
+                                       HorizontalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                            </ScrollViewer>
+
+                            <Border x:Name="PreviewTextHost" Visibility="Collapsed"
+                                    Background="{DynamicResource BgBrush}" CornerRadius="7"
+                                    BorderBrush="{DynamicResource LineSoftBrush}" BorderThickness="1">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock x:Name="PreviewCaption" Visibility="Collapsed"
+                                               FontSize="10.5" Margin="10,8,10,2" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextFaintBrush}" />
+                                    <TextBox x:Name="PreviewText" Grid.Row="1" IsReadOnly="True"
+                                             BorderThickness="0"
+                                             Background="Transparent" Foreground="{DynamicResource TextDimBrush}"
+                                             FontFamily="Cascadia Mono, Consolas" FontSize="11.5"
+                                             Padding="9,6" TextWrapping="NoWrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             HorizontalScrollBarVisibility="Auto"
+                                             IsTabStop="False" />
+                                </Grid>
+                            </Border>
+
+                            <Border x:Name="MediaHost" Visibility="Collapsed">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <MediaElement x:Name="PreviewMedia" Grid.Row="0"
+                                                  LoadedBehavior="Manual" UnloadedBehavior="Manual"
+                                                  ScrubbingEnabled="True" Stretch="Uniform"
+                                                  MediaOpened="PreviewMedia_MediaOpened"
+                                                  MediaEnded="PreviewMedia_MediaEnded"
+                                                  MediaFailed="PreviewMedia_MediaFailed" />
+                                    <Border Grid.Row="1" Margin="0,8,0,0" Padding="6,4"
+                                            Background="{DynamicResource Surface2Brush}"
+                                            BorderBrush="{DynamicResource LineSoftBrush}" BorderThickness="1"
+                                            CornerRadius="7">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button x:Name="MediaPlayBtn" Style="{StaticResource ToolButton}"
+                                                    Width="26" Height="26" Click="MediaPlay_Click" ToolTip="播放 / 暂停">
+                                                <TextBlock x:Name="MediaPlayGlyph" Text="▶" FontSize="12"
+                                                           Foreground="{DynamicResource TextBrush}" />
+                                            </Button>
+                                            <Slider x:Name="MediaPosition" Grid.Column="1" Margin="8,0"
+                                                    Minimum="0" Maximum="1" Value="0"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{DynamicResource AccentBrush}"
+                                                    PreviewMouseLeftButtonDown="MediaPosition_DragStart"
+                                                    PreviewMouseLeftButtonUp="MediaPosition_DragEnd" />
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock x:Name="MediaTimeText" Text="0:00 / 0:00"
+                                                           FontSize="10.5" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                           Foreground="{DynamicResource TextFaintBrush}" />
+                                                <Slider x:Name="MediaVolume" Width="54" Minimum="0" Maximum="1"
+                                                        Value="0.8" VerticalAlignment="Center" ToolTip="音量"
+                                                        ValueChanged="MediaVolume_Changed" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <StackPanel x:Name="PreviewGeneric" VerticalAlignment="Top"
+                                        HorizontalAlignment="Center" Margin="0,16,0,0">
+                                <controls:ThumbnailImage x:Name="PreviewThumb" Width="200" Height="150"
+                                                         RequestSize="384" Visibility="Collapsed" />
+                                <Path x:Name="PreviewGenericIcon" Stretch="Uniform" Width="72" Height="72"
+                                      Stroke="{DynamicResource TextFaintBrush}" StrokeThickness="1"
+                                      Opacity="0.4" HorizontalAlignment="Center" Visibility="Collapsed" />
+                                <TextBlock x:Name="PreviewNote" Text="选中一个文件即可预览" Margin="0,14,0,0"
+                                           FontSize="11.5" Foreground="{DynamicResource TextFaintBrush}"
+                                           TextAlignment="Center" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <ScrollViewer x:Name="PreviewDetailsHost" Visibility="Collapsed"
+                                          Background="{DynamicResource SurfaceBrush}"
+                                          VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="PreviewDetailsPanel" />
+                            </ScrollViewer>
+
+                            <!-- PDF 翻页 -->
+                            <Border x:Name="PdfBar" Visibility="Collapsed" VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center" Margin="0,0,0,4"
+                                    Background="{DynamicResource Surface2Brush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                    CornerRadius="9" Padding="3,1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="PdfPrevBtn" Style="{StaticResource ToolButton}"
+                                            Width="24" Height="24" Click="PdfPrev_Click" ToolTip="上一页">
+                                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Back}"
+                                              Width="11" Height="11" />
+                                    </Button>
+                                    <TextBlock x:Name="PdfPageText" Text="1 / 1" FontSize="11"
+                                               VerticalAlignment="Center" Margin="7,0"
+                                               Foreground="{DynamicResource TextDimBrush}" />
+                                    <Button x:Name="PdfNextBtn" Style="{StaticResource ToolButton}"
+                                            Width="24" Height="24" Click="PdfNext_Click" ToolTip="下一页">
+                                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Forward}"
+                                              Width="11" Height="11" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Grid.Row="2" BorderBrush="{DynamicResource LineSoftBrush}"
+                                BorderThickness="0,1,0,0" Padding="14,10,14,14">
+                            <StackPanel x:Name="PreviewMeta" />
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- 多选模式批量操作条 -->
+            <Border x:Name="BatchBar" Grid.Row="2" Visibility="Collapsed" Panel.ZIndex="58"
+                    VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0"
+                    Background="{DynamicResource Surface2Brush}"
+                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                    CornerRadius="9" Padding="10,6">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="BatchCountText" Text="已选 0 项" FontSize="12" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="6,0,12,0"
+                               Foreground="{DynamicResource TextBrush}" />
+                    <Button Content="复制" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchCopy_Click" ToolTip="复制选中项到剪贴板 (Ctrl+C)" />
+                    <Button Content="剪切" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchCut_Click" ToolTip="剪切选中项 (Ctrl+X)" />
+                    <Button Content="复制到…" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchCopyTo_Click" />
+                    <Button Content="移动到…" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchMoveTo_Click" />
+                    <Button Content="批量重命名" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchRename_Click" />
+                    <Button Content="删除" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Margin="0,0,6,0" Click="BatchDelete_Click" ToolTip="删除选中项 (Delete)"
+                            Foreground="{DynamicResource DangerBrush}" />
+                    <Button Content="全不选" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                            Click="BatchClear_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- 状态栏：默认留空，仅在选中时显示统计 -->
+            <Border Grid.Row="3" Height="42" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+                <TextBlock x:Name="SelStatsText" Margin="14,0" VerticalAlignment="Center"
+                           FontSize="11.5" Foreground="{DynamicResource TextDimBrush}" Text="" />
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

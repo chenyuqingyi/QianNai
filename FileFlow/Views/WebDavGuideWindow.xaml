@@ -1,0 +1,56 @@
+<Window x:Class="FileFlow.Views.WebDavGuideWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AList 接入向导"
+        Width="560" Height="520"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="12.5"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+
+    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}"
+            BorderThickness="1" CornerRadius="12" Margin="15">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="26" ShadowDepth="5" Direction="270" Opacity="0.42"
+                              Color="{DynamicResource ShadowColor}" />
+        </Border.Effect>
+
+        <Grid Margin="22,18,22,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal">
+                <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource AccentSoftBrush}">
+                    <Path Data="{StaticResource Ico.Cloud}" Stretch="Uniform" Width="16" Height="16"
+                          Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                </Border>
+                <TextBlock Text="AList 接入向导" FontSize="15" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Margin="10,0,0,0"
+                           Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
+
+            <TextBox Grid.Row="1" x:Name="GuideText" Margin="0,12,0,0" Padding="10"
+                     IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                     TextWrapping="Wrap" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto"
+                     Background="{DynamicResource Surface2Brush}"
+                     Foreground="{DynamicResource TextBrush}"
+                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                     CaretBrush="{DynamicResource TextBrush}" />
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                <Button Content="复制模板" Style="{StaticResource GhostButton}" Height="30" Padding="14,0"
+                        Margin="0,0,8,0" Click="Copy_Click" />
+                <Button Content="另存为 .txt" Style="{StaticResource GhostButton}" Height="30" Padding="14,0"
+                        Margin="0,0,8,0" Click="Save_Click" />
+                <Button Content="关闭" Style="{StaticResource PrimaryButton}" Height="30" Width="80"
+                        Click="Close_Click" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,39 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Color x:Key="ShadowColor">#000000</Color>
+
+    <SolidColorBrush x:Key="BgBrush" Color="#131519" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#191C21" />
+    <SolidColorBrush x:Key="Surface2Brush" Color="#1F232A" />
+    <SolidColorBrush x:Key="HoverBrush" Color="#24292F" />
+    <SolidColorBrush x:Key="ActiveBrush" Color="#2C323A" />
+    <SolidColorBrush x:Key="InputBrush" Color="#14171B" />
+
+    <SolidColorBrush x:Key="LineBrush" Color="#2B3038" />
+    <SolidColorBrush x:Key="LineSoftBrush" Color="#23272E" />
+
+    <SolidColorBrush x:Key="TextBrush" Color="#E9EBF0" />
+    <SolidColorBrush x:Key="TextDimBrush" Color="#9AA2AE" />
+    <SolidColorBrush x:Key="TextFaintBrush" Color="#6B7381" />
+
+    <SolidColorBrush x:Key="AccentBrush" Color="#5B8CF7" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#6E9BFF" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#2A3346" />
+    <SolidColorBrush x:Key="AccentInkBrush" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="DangerBrush" Color="#EF5F5F" />
+    <SolidColorBrush x:Key="OkBrush" Color="#3FB87F" />
+
+    <SolidColorBrush x:Key="PinBgBrush" Color="#221F19" />
+    <SolidColorBrush x:Key="PinInkBrush" Color="#E8B465" />
+    <!-- 置顶（蓝，向上箭头）/ 置底（橙，向下箭头） -->
+    <SolidColorBrush x:Key="PinTopBgBrush" Color="#1A2733" />
+    <SolidColorBrush x:Key="PinTopInkBrush" Color="#5EA8E8" />
+    <SolidColorBrush x:Key="PinBottomBgBrush" Color="#33241A" />
+    <SolidColorBrush x:Key="PinBottomInkBrush" Color="#E8955E" />
+
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#3C424C" />
+    <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#4E5663" />
+
+</ResourceDictionary>

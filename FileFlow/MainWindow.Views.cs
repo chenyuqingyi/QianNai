@@ -1,0 +1,406 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using FileFlow.Models;
+
+namespace FileFlow;
+
+/// <summary>
+/// 主窗口第四部分：视图档位、列宽记忆、列显示隐藏、分组。
+/// GridViewColumn 不是 FrameworkElement，没有 Tag，所以用字典把列和键对应起来。
+/// </summary>
+public partial class MainWindow
+{
+    private static readonly string[] ColumnOrder =
+    {
+        "name", "modified", "created", "accessed", "taken", "tags", "rating",
+        "dimensions", "duration", "authors", "type", "size", "path",
+    };
+
+    private readonly Dictionary<GridViewColumn, string> _colKeys = new();
+    private readonly Dictionary<string, GridViewColumn> _colByKey = new();
+
+    // 窄面板时临时压缩固定列，空间恢复后按这里记录的原宽度还原
+    private bool _columnsCompressed;
+    private readonly Dictionary<string, double> _colPreferred = new();
+
+    private void InitColumns()
+    {
+        if (FileList.View is not GridView gv) return;
+
+        void Bind(GridViewColumn col, string key)
+        {
+            _colKeys[col] = key;
+            _colByKey[key] = col;
+        }
+
+        Bind(ColName, "name");
+        Bind(ColModified, "modified");
+        Bind(ColCreated, "created");
+        Bind(ColAccessed, "accessed");
+        Bind(ColTaken, "taken");
+        Bind(ColTags, "tags");
+        Bind(ColRating, "rating");
+        Bind(ColDimensions, "dimensions");
+        Bind(ColDuration, "duration");
+        Bind(ColAuthors, "authors");
+        Bind(ColType, "type");
+        Bind(ColSize, "size");
+        Bind(ColPath, "path");
+
+        ColName.HeaderContainerStyle = (Style)FindResource("ColHeaderFirst");
+        ColSize.HeaderContainerStyle = (Style)FindResource("ColHeaderRight");
+
+        // 点击列头排序：用列的键而不是下标，隐藏列之后也不会错位
+        FileList.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler((_, e) =>
+            {
+                if (e.OriginalSource is not GridViewColumnHeader header || header.Column == null) return;
+                if (!_colKeys.TryGetValue(header.Column, out var key)) return;
+                ApplySort(key);
+            }));
+
+        // 双击列头：按内容自动适应该列宽度
+        FileList.AddHandler(System.Windows.Controls.Control.MouseDoubleClickEvent,
+            new System.Windows.Input.MouseButtonEventHandler((_, e) =>
+            {
+                if (e.OriginalSource is not GridViewColumnHeader header || header.Column == null) return;
+                if (!_colKeys.TryGetValue(header.Column, out var key)) return;
+                AutoFitColumn(key);
+                e.Handled = true;
+            }));
+
+        ApplyColumnState();
+    }
+
+    /// <summary>该列内容的最大文本宽度（用于双击列头 / 全部自动调整）。</summary>
+    private double MeasureColumn(string key)
+    {
+        double max = key switch
+        {
+            "name" => 120,
+            "modified" => 96,
+            "type" => 72,
+            "size" => 56,
+            "path" => 120,
+            "taken" => 96,
+            "tags" => 72,
+            "rating" => 60,
+            "dimensions" => 72,
+            "duration" => 52,
+            "authors" => 72,
+            _ => 60,
+        };
+
+        foreach (var it in _view.Take(800))
+        {
+            string text = key switch
+            {
+                "name" => it.Name,
+                "modified" => Format.FullDate(it.Modified),
+                "created" => it.CreatedText,
+                "accessed" => it.AccessedText,
+                "taken" => it.DateTakenText,
+                "tags" => it.TagsText,
+                "rating" => it.RatingText,
+                "dimensions" => it.DimensionsText,
+                "duration" => it.DurationText,
+                "authors" => it.AuthorsText,
+                "type" => it.TypeText,
+                "size" => it.IsDir ? "—" : it.SizeText,
+                "path" => it.ParentText,
+                _ => "",
+            };
+            if (string.IsNullOrEmpty(text)) continue;
+            max = Math.Max(max, TextWidth(text));
+        }
+        return max;
+    }
+
+    private double TextWidth(string text)
+    {
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var ft = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,
+                new Typeface(FontFamily, FontStyle, FontWeight, FontStretch),
+                FontSize, Brushes.Black, dpi.PixelsPerDip);
+            return ft.Width;
+        }
+        catch
+        {
+            return text.Length * 8;   // 兜底估算
+        }
+    }
+
+    /// <summary>按内容自动适应当前列宽（名称列仍按剩余空间自适应）。</summary>
+    private void AutoFitColumn(string key)
+    {
+        if (key == "name") { UpdateNameColumn(); return; }
+        if (!_colByKey.TryGetValue(key, out var col)) return;
+
+        col.Width = Math.Clamp(MeasureColumn(key) + 28, 56, 460);
+        SaveColumnWidths();
+        RememberFolderView();
+        StateStore.Save(_state);
+    }
+
+    /// <summary>全部列按内容自动调整。</summary>
+    private void AutoFitAllColumns()
+    {
+        if (FileList.View is not GridView gv) return;
+        foreach (var key in ColumnOrder)
+        {
+            if (key == "name") continue;
+            if (!_colByKey.TryGetValue(key, out var col)) continue;
+            if (!gv.Columns.Contains(col)) continue;   // 隐藏列跳过
+            col.Width = Math.Clamp(MeasureColumn(key) + 28, 56, 460);
+        }
+        UpdateNameColumn();
+        SaveColumnWidths();
+        StateStore.Save(_state);
+        ShowToast("已按内容自动调整全部列宽");
+    }
+
+    /// <summary>按状态同步列的显示与宽度。</summary>
+    private void ApplyColumnState()
+    {
+        if (FileList.View is not GridView gv) return;
+
+        // 「位置」列只在跨文件夹搜索（全盘 / 外部工具）或 Shell 命名空间（回收站原位置）时出现
+        bool showPath = _state.SearchScope is "global" or "tool" || InShell;
+
+        var wanted = ColumnOrder
+            .Where(k => k switch
+            {
+                "name" => true,
+                "path" => showPath,
+                _ => !_state.HiddenColumns.Contains(k),
+            })
+            .ToList();
+
+        foreach (var col in gv.Columns.ToList())
+            if (_colKeys.TryGetValue(col, out var key) && !wanted.Contains(key))
+                gv.Columns.Remove(col);
+
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            var col = _colByKey[wanted[i]];
+            if (gv.Columns.Contains(col)) continue;
+            gv.Columns.Insert(Math.Min(i, gv.Columns.Count), col);
+        }
+
+        // 列宽：优先用当前文件夹自己的记录，没有则用全局默认
+        Dictionary<string, double> widths = _state.ColumnWidths;
+        if (_cwd.Length > 0
+            && _state.FolderViews.TryGetValue(StateStore.FolderKey(_cwd), out var fv)
+            && fv.ColumnWidths.Count > 0)
+        {
+            widths = fv.ColumnWidths;
+        }
+
+        foreach (var key in ColumnOrder)
+        {
+            if (key == "name") continue;
+            if (widths.TryGetValue(key, out double w) && w >= 40)
+                _colByKey[key].Width = w;
+        }
+
+        UpdateHeaderTexts();
+        UpdateNameColumn();
+    }
+
+    private void SaveColumnWidths()
+    {
+        if (_columnsCompressed) return;   // 压缩显示中的临时宽度不写回配置
+
+        foreach (var key in ColumnOrder)
+        {
+            if (key == "name") continue;
+            if (!_colByKey.TryGetValue(key, out var col)) continue;
+            double w = col.Width;
+            if (!double.IsNaN(w) && w >= 40) _state.ColumnWidths[key] = w;
+        }
+    }
+
+    private void ToggleColumn(string key)
+    {
+        if (key == "name") return;
+
+        if (_state.HiddenColumns.Contains(key)) _state.HiddenColumns.Remove(key);
+        else _state.HiddenColumns.Add(key);
+
+        StateStore.Save(_state);
+        ApplyColumnState();
+        StartMetaLoad();   // 首次显示元数据列时立即开始后台读取
+    }
+
+    private ContextMenu BuildColumnMenu()
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = FileList,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+        };
+
+        foreach (var (key, title) in new[]
+                 {
+                     ("modified", "修改日期列"), ("created", "创建日期列"), ("accessed", "访问日期列"),
+                     ("taken", "拍摄日期列"), ("tags", "标签列"), ("rating", "评级列"),
+                     ("dimensions", "尺寸列"), ("duration", "时长列"), ("authors", "作者列"),
+                     ("type", "类型列"), ("size", "大小列"),
+                 })
+        {
+            string mark = _state.HiddenColumns.Contains(key) ? "    " : "✓  ";
+            menu.Items.Add(Mi(mark + title, null, () => ToggleColumn(key)));
+        }
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Mi("恢复默认列宽", "Ico.Refresh", () =>
+        {
+            _state.ColumnWidths.Clear();
+            StateStore.Save(_state);
+            _colByKey["modified"].Width = 152;
+            _colByKey["type"].Width = 132;
+            _colByKey["size"].Width = 96;
+            UpdateNameColumn();
+        }));
+        menu.Items.Add(Mi("名称列适应窗口", "Ico.ArrowRight", UpdateNameColumn));
+        menu.Items.Add(Mi("自动适应所有列", "Ico.Sort", AutoFitAllColumns));
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(GroupSubmenu());
+
+        return menu;
+    }
+
+    // ============================================================ 视图 / 分组菜单
+    private void ViewMenuBtn_Click(object sender, RoutedEventArgs e) => ViewMenu(null, null);
+
+    private void ViewMenu(object? sender, MouseButtonEventArgs? e)
+    {
+        if (e != null) e.Handled = true;
+
+        var menu = BuildViewMenu();
+        menu.PlacementTarget = ViewSplit;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.Closed += (_, _) => ViewSplit.Tag = null;
+        ViewSplit.Tag = "active";
+        menu.IsOpen = true;
+    }
+
+    private ContextMenu BuildViewMenu()
+    {
+        var menu = new ContextMenu();
+
+        void AddIcon(double size, string label)
+        {
+            bool active = _viewMode == "icons" && Math.Abs(_tileSize - size) < 1;
+            menu.Items.Add(Mi((active ? "●  " : "    ") + label, null, () =>
+            {
+                SetTileSize(size);
+                SetViewMode("icons");
+            }));
+        }
+
+        void AddView(string mode, string label, string gesture)
+        {
+            string mark = _viewMode == mode ? "●  " : "    ";
+            menu.Items.Add(Mi(mark + label, null, () => SetViewMode(mode), gesture));
+        }
+
+        // 与资源管理器一致的排列：四档图标 → 平铺 → 列表 → 详细信息
+        AddIcon(256, "超大图标");
+        AddIcon(96, "大图标");
+        AddIcon(48, "中图标");
+        AddIcon(16, "小图标");
+
+        menu.Items.Add(new Separator());
+        AddView("tiles", "平铺", "Ctrl+4");
+        AddView("list", "列表", "Ctrl+2");
+        AddView("details", "详细信息", "Ctrl+1");
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(GroupSubmenu());
+        menu.Items.Add(Mi("把当前视图应用到所有文件夹", "Ico.Check", ApplyViewToAllFolders));
+
+        return menu;
+    }
+
+    /// <summary>右键菜单里的「视图」子菜单（空区域右键、视图按钮右键共用）。</summary>
+    private MenuItem ViewSubmenu()
+    {
+        var sub = new MenuItem { Header = "视图" };
+
+        void AddIcon(double size, string label)
+        {
+            bool active = _viewMode == "icons" && Math.Abs(_tileSize - size) < 1;
+            sub.Items.Add(Mi((active ? "●  " : "    ") + label, null, () =>
+            {
+                SetTileSize(size);
+                SetViewMode("icons");
+            }));
+        }
+
+        AddIcon(256, "超大图标");
+        AddIcon(96, "大图标");
+        AddIcon(48, "中图标");
+        AddIcon(16, "小图标");
+
+        sub.Items.Add(new Separator());
+        foreach (var (mode, label, gesture) in new[]
+                 {
+                     ("tiles", "平铺", "Ctrl+4"), ("list", "列表", "Ctrl+2"), ("details", "详细信息", "Ctrl+1"),
+                 })
+        {
+            string m = mode;
+            string mark = _viewMode == m ? "●  " : "    ";
+            sub.Items.Add(Mi(mark + label, null, () => SetViewMode(m), gesture));
+        }
+
+        sub.Items.Add(new Separator());
+        sub.Items.Add(GroupSubmenu());
+        return sub;
+    }
+
+    private MenuItem GroupSubmenu()
+    {
+        var sub = new MenuItem { Header = "分组依据" };
+
+        foreach (var (key, label) in new[]
+                 {
+                     ("none", "不分组"), ("type", "类型"), ("date", "修改日期"),
+                     ("created", "创建日期"), ("accessed", "访问日期"),
+                     ("taken", "拍摄日期"), ("rating", "评级"),
+                     ("authors", "作者"), ("tags", "标签"), ("dimensions", "尺寸"),
+                     ("duration", "时长"), ("size", "大小"),
+                 })
+        {
+            string k = key;
+            string mark = _state.GroupBy == k ? "●  " : "    ";
+            sub.Items.Add(Mi(mark + label, null, () =>
+            {
+                _state.GroupBy = k;
+                RememberFolderView();
+                StateStore.Save(_state);
+                Rebuild();
+                if (k != "none" && _viewMode != "details")
+                    ShowToast("分组只在“详细信息”视图里显示");
+            }));
+        }
+
+        return sub;
+    }
+
+    // ============================================================ 视图切换的快捷键
+    private void CycleView(int dir)
+    {
+        string[] order = { "details", "list", "tiles", "icons" };
+        int i = Array.IndexOf(order, _viewMode);
+        if (i < 0) i = 0;
+        SetViewMode(order[(i + dir + order.Length) % order.Length]);
+    }
+}

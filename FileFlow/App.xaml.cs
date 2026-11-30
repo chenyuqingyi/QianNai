@@ -1,0 +1,346 @@
+﻿using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Threading;
+using FileFlow.Services;
+using Microsoft.Win32;
+
+namespace FileFlow;
+
+public partial class App : Application
+{
+    private const string InstanceMutexName = @"Local\FileFlow.SingleInstance";
+    private const string OpenPathPipe = "FileFlow.OpenPath.v1";
+    private static Mutex? _instanceMutex;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        // 极短命启动器：外壳只等它退出，真正的 GUI 进程由它拉起后立即返回
+        if (e.Args.Any(a => a.Equals("--open-folder-launch", StringComparison.OrdinalIgnoreCase)))
+        {
+            string? spawnPath = e.Args.FirstOrDefault(a =>
+                !a.StartsWith("--") && (Directory.Exists(a) || File.Exists(a)));
+            if (spawnPath != null) SpawnFolderOpen(spawnPath);
+            Shutdown(0);
+            return;
+        }
+
+        // 命令行模式：--move-to / --copy-to / --install-context-menu / --uninstall-context-menu / --shell-replace
+        // --autostart 是启动项的普通启动标记；--open-folder 是「其他程序打开文件夹」的调用标记，
+        // 两者都不是命令行模式。
+        bool autoStart = e.Args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase));
+        bool folderOpenLaunch = e.Args.Any(a => a.Equals("--open-folder", StringComparison.OrdinalIgnoreCase));
+        if (!autoStart && !folderOpenLaunch && e.Args.Length > 0 && e.Args[0].StartsWith("--"))
+        {
+            HandleCommandLine(e.Args);
+            Shutdown(Environment.ExitCode);
+            return;
+        }
+
+        // 其他程序「打开文件夹」时会带路径启动本程序：已有实例就把路径转发过去。
+        // 只有带 --open-folder 的调用才转发；用户手动启动（即使是带路径的第二个实例）保持独立多开。
+        string? openPath = e.Args.FirstOrDefault(a =>
+            !a.StartsWith("--") && (Directory.Exists(a) || File.Exists(a)));
+
+        bool firstInstance = TryBecomeServer();
+        FolderLog($"start args=[{string.Join(" ", e.Args)}] openPath={openPath ?? "-"} folderLaunch={folderOpenLaunch} server={firstInstance}");
+
+        if (folderOpenLaunch && !firstInstance && openPath != null && TryForwardOpenPath(openPath))
+        {
+            FolderLog("forward ok, exit second instance");
+            Shutdown(0);
+            return;
+        }
+
+        // 兜底：任何未处理异常都不让程序直接退出
+        DispatcherUnhandledException += (_, args) =>
+        {
+            MessageBox.Show("出了点小问题：\n\n" + args.Exception.Message,
+                "千奈资源管理喵", MessageBoxButton.OK, MessageBoxImage.Warning);
+            args.Handled = true;
+        };
+
+        // 正常启动：手动创建主窗口（App.xaml 不再使用 StartupUri，避免命令行模式误建窗口）
+        var win = new MainWindow();
+        MainWindow = win;
+        win.Show();
+
+        if (firstInstance) StartOpenPathServer(win);
+        if (openPath != null) win.OpenPathFromShell(openPath);
+    }
+
+    /// <summary>启动器模式：已有实例就直接转发；没有实例才拉起 GUI，避免每次点击都新建进程。</summary>
+    private static void SpawnFolderOpen(string path)
+    {
+        try
+        {
+            AllowSetForegroundWindow(-1);   // ASFW_ANY：允许窗口带到前台
+
+            // 连续打开时优先复用已运行实例，不再为每次点击启动一个 GUI 子进程
+            if (HasOtherInstance() && TryForwardOpenPath(path, 6))
+            {
+                FolderLog("launcher forwarded to running instance");
+                return;
+            }
+
+            string exe = Environment.ProcessPath ?? "";
+            if (exe.Length == 0) return;
+
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+            };
+            psi.ArgumentList.Add("--open-folder");
+            psi.ArgumentList.Add(path);
+            Process.Start(psi);
+        }
+        catch
+        {
+            // 启动失败时由外壳按失败处理，不影响已运行实例
+        }
+    }
+
+    private static bool HasOtherInstance()
+    {
+        try
+        {
+            return Process.GetProcessesByName("FileFlow")
+                .Any(p => p.Id != Environment.ProcessId);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+
+    /// <summary>
+    /// 抢占「接收文件夹打开请求」的服务者身份：抢到才启动命名管道服务器。
+    /// 用 WaitOne(0) 而不是构造函数的 initiallyOwned，前一个实例退出后
+    /// 新实例仍能正确接管（否则会一直认为自己是第二个实例）。
+    /// </summary>
+    private static bool TryBecomeServer()
+    {
+        try
+        {
+            _instanceMutex = new Mutex(false, InstanceMutexName);
+            return _instanceMutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 接收其他实例转发过来的「打开文件夹」路径。
+    /// 始终保持一个监听实例，并为每个连接单独处理，避免连续打开时出现「等上一单处理完」的空档。
+    /// </summary>
+    private static void StartOpenPathServer(MainWindow win)
+    {
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                NamedPipeServerStream? server = null;
+                try
+                {
+                    server = new NamedPipeServerStream(OpenPathPipe, PipeDirection.In, 8,
+                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                    await server.WaitForConnectionAsync();
+                    _ = HandleOpenPathClientAsync(server, win);
+                    server = null;   // 所有权交给连接处理任务
+                }
+                catch (Exception ex)
+                {
+                    FolderLog("server error " + ex.Message);
+                    server?.Dispose();
+                    await Task.Delay(200);
+                }
+            }
+        });
+    }
+
+    private static async Task HandleOpenPathClientAsync(NamedPipeServerStream server, MainWindow win)
+    {
+        try
+        {
+            using (server)
+            using (var reader = new StreamReader(server, Encoding.UTF8))
+            {
+                string? line = await reader.ReadLineAsync();
+                FolderLog($"server got {line}");
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    int seq = Interlocked.Increment(ref _openRequestSeq);
+                    await win.Dispatcher.InvokeAsync(() =>
+                    {
+                        // 连续快速打开时只让最后一次生效，避免旧请求覆盖新请求
+                        if (seq == Volatile.Read(ref _openRequestSeq))
+                            win.OpenPathFromShell(line);
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            FolderLog("server client error " + ex.Message);
+        }
+    }
+
+    private static int _openRequestSeq;
+
+    /// <summary>把路径发给已在运行的实例；没有实例或连接失败返回 false。</summary>
+    private static bool TryForwardOpenPath(string path, int attempts = 8)
+    {
+        // 已运行实例若管道未就绪，最多等约 1.6s；再久就直接新开窗口，避免「打开要十秒」
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            try
+            {
+                using var client = new NamedPipeClientStream(".", OpenPathPipe, PipeDirection.Out);
+                client.Connect(150);
+                using var writer = new StreamWriter(client, new UTF8Encoding(false)) { AutoFlush = true };
+                writer.WriteLine(path);
+                FolderLog($"forward attempt={attempt} path={path}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                FolderLog($"forward attempt={attempt} failed {ex.Message}");
+                Thread.Sleep(50);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>文件夹打开接管的诊断日志（FF_FOLDER_LOG=1 → %TEMP%\ff_folder.log）。</summary>
+    internal static void FolderLog(string message)
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("FF_FOLDER_LOG"), "1",
+                StringComparison.Ordinal)) return;
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "ff_folder.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n");
+        }
+        catch { }
+    }
+
+    private static void HandleCommandLine(string[] args)
+    {
+        string mode = args[0];
+
+        switch (mode)
+        {
+            case "--install-context-menu":
+                ContextMenuRegistry.Install();
+                MessageBox.Show(
+                    "已注册到资源管理器右键菜单。\n\n右键文件或文件夹，即可看到：\n「移动到文件夹…」「复制到文件夹…」\n\n要移除请运行：FileFlow --uninstall-context-menu",
+                    "千奈资源管理喵", MessageBoxButton.OK, MessageBoxImage.Information);
+                break;
+
+            case "--uninstall-context-menu":
+                ContextMenuRegistry.Uninstall();
+                MessageBox.Show("已从资源管理器右键菜单移除。", "千奈资源管理喵",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                break;
+
+            case "--shell-replace":
+                bool enableShell = args.Length > 1
+                                   && args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                string? shellError = ShellReplacementService.Apply(enableShell);
+                if (shellError != null) ShellReplacementService.WriteError(shellError);
+                Environment.ExitCode = shellError == null ? 0 : 1;
+                break;
+
+            case "--folder-open":
+                bool enableFolderOpen = args.Length > 1
+                                        && args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                string? folderError = FolderOpenService.Apply(
+                    enableFolderOpen, Environment.ProcessPath ?? "");
+                if (folderError != null)
+                {
+                    try
+                    {
+                        File.WriteAllText(
+                            Path.Combine(Path.GetTempPath(), "ff_folder_open_error.txt"),
+                            folderError, new UTF8Encoding(false));
+                    }
+                    catch { }
+                }
+                Environment.ExitCode = folderError == null ? 0 : 1;
+                break;
+
+            case "--move-to":
+            case "--copy-to":
+                var files = args.Skip(1)
+                    .Where(p => File.Exists(p) || Directory.Exists(p))
+                    .ToList();
+
+                if (files.Count == 0)
+                {
+                    MessageBox.Show("没有找到可操作的文件。", "千奈资源管理喵");
+                    break;
+                }
+
+                bool cut = mode == "--move-to";
+                var dlg = new Microsoft.Win32.OpenFolderDialog
+                {
+                    Title = cut ? "移动到文件夹" : "复制到文件夹",
+                    Multiselect = false,
+                };
+
+                if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.FolderName))
+                {
+                    var (ok, errors, _) = FileSystemService.Transfer(files, dlg.FolderName, cut);
+                    string label = Path.GetFileName(dlg.FolderName.TrimEnd('\\'));
+                    string msg = $"已{(cut ? "移动" : "复制")} {ok} 项到「{label}」";
+                    if (errors.Count > 0) msg += "\n\n" + errors[0];
+                    MessageBox.Show(msg, "千奈资源管理喵", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                break;
+        }
+    }
+
+    public static bool SystemUsesDark()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int v) return v == 0;
+        }
+        catch
+        {
+            /* 读不到就当作深色 */
+        }
+        return true;
+    }
+
+    /// <summary>整体替换第 0 个合并字典（主题刷子），其余样式通过 DynamicResource 自动跟随。</summary>
+    public static void ApplyThemeResources(string resolved)
+    {
+        if (Current == null) return;
+        var dict = new ResourceDictionary
+        {
+            Source = new Uri($"Styles/Theme.{(resolved == "light" ? "Light" : "Dark")}.xaml", UriKind.Relative),
+        };
+        var merged = Current.Resources.MergedDictionaries;
+        if (merged.Count == 0) merged.Add(dict);
+        else merged[0] = dict;
+    }
+}

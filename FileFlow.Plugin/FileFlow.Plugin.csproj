@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>FileFlow.Plugin</AssemblyName>
+    <RootNamespace>FileFlow.Plugin</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>FileFlow 插件接口</Product>
+    <!-- 插件工程引用这个小程序集即可，不需要引用整个 FileFlow.exe -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+</Project>
