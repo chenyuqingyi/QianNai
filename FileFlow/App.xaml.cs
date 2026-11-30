@@ -29,6 +29,7 @@ public partial class App : Application
         // 极短命启动器：外壳只等它退出，真正的 GUI 进程由它拉起后立即返回
         if (e.Args.Any(a => a.Equals("--open-folder-launch", StringComparison.OrdinalIgnoreCase)))
         {
+            FolderLog($"launcher start args=[{string.Join(" ", e.Args)}]");
             // 注册表命令只会带一个路径；不做磁盘探测，避免断网或慢盘拖住启动器
             string? spawnPath = e.Args.FirstOrDefault(a => !a.StartsWith("--"));
             if (!string.IsNullOrWhiteSpace(spawnPath)) SpawnFolderOpen(spawnPath);
@@ -115,6 +116,7 @@ public partial class App : Application
         {
             AllowSetForegroundWindow(-1);   // ASFW_ANY：允许窗口带到前台
 
+            FolderLog($"launcher probe path={path}");
             // 零等待探测：有监听实例时立即转发，没有实例时立即转为拉起 GUI，不枚举进程
             if (TryForwardOpenPath(path, attempts: 1, timeoutMs: 0))
             {
@@ -124,6 +126,8 @@ public partial class App : Application
 
             string exe = Environment.ProcessPath ?? "";
             if (exe.Length == 0) return;
+
+            FolderLog("launcher starting GUI");
 
             var psi = new ProcessStartInfo(exe)
             {
@@ -283,15 +287,22 @@ public partial class App : Application
         return false;
     }
 
-    /// <summary>文件夹打开接管的诊断日志（FF_FOLDER_LOG=1 → %TEMP%\ff_folder.log）。</summary>
+    /// <summary>
+    /// 文件夹打开链路诊断日志：默认写入 %TEMP%\ff_folder.log（超过 256KB 自动清空）。
+    /// 设置 FF_FOLDER_LOG=0 可关闭。
+    /// </summary>
     internal static void FolderLog(string message)
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("FF_FOLDER_LOG"), "1",
+        if (string.Equals(Environment.GetEnvironmentVariable("FF_FOLDER_LOG"), "0",
                 StringComparison.Ordinal)) return;
         try
         {
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "ff_folder.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n");
+            string path = Path.Combine(Path.GetTempPath(), "ff_folder.log");
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length > 256 * 1024) info.Delete();
+
+            File.AppendAllText(path,
+                $"{DateTime.Now:HH:mm:ss.fff} [{Environment.ProcessId}] {message}\r\n");
         }
         catch { }
     }

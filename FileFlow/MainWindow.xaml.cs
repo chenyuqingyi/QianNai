@@ -1342,6 +1342,7 @@ public partial class MainWindow : Window
     /// <summary>传输进行中 / 正作为系统外壳时，关闭主窗口前先确认。</summary>
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        App.FolderLog("main closing begin");
         // 更新安装前的退出由用户确认过，不再被传输/外壳确认拦下
         if (ExitForUpdate) return;
 
@@ -1366,24 +1367,33 @@ public partial class MainWindow : Window
         // 确认退出后立即让出「打开文件夹」接收权和单实例锁：
         // 后续清理（私密空间临时文件、AList 等）期间，新请求由新进程直接接管。
         App.StopOpenPathServer();
+        App.FolderLog("main closing confirmed");
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        var closeSw = System.Diagnostics.Stopwatch.StartNew();
+        App.FolderLog("closed begin");
         SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
         SaveColumnWidths();
         DialogTakeover.Stop();   // 退出时把被隐藏的对话框恢复
+        App.FolderLog($"closed takeover {closeSw.ElapsedMilliseconds}ms");
 
         // 退出时自动锁定私密空间与已解锁的文件夹锁
         if (!VaultService.IsLocked)
         {
             try { VaultService.Lock(); } catch { /* 退出阶段尽力而为 */ }
         }
+        App.FolderLog($"closed lock {closeSw.ElapsedMilliseconds}ms");
         VaultService.CleanupOnExit();   // 清空深度加密模式解密出的临时文件
+        App.FolderLog($"closed vault {closeSw.ElapsedMilliseconds}ms");
         WebDavService.CleanupTemp();    // 清空 WebDAV 下载的临时文件
+        App.FolderLog($"closed webdav {closeSw.ElapsedMilliseconds}ms");
         AListService.StopManaged();     // 停止内置 AList 子进程
+        App.FolderLog($"closed alist {closeSw.ElapsedMilliseconds}ms");
         TransferCenter.Shutdown();      // 关闭传输进度窗（不阻塞退出）
         try { FolderLockService.RelockUnlocked(); } catch { }
+        App.FolderLog($"closed relock {closeSw.ElapsedMilliseconds}ms");
         string home = DefaultFolder();
 
         // 窗口未完成初始化（标签尚未建立）时不要清空用户的标签页历史
@@ -1401,6 +1411,7 @@ public partial class MainWindow : Window
         _state.WindowMaximized = WindowState == WindowState.Maximized;
         if (_cwd.Length > 0) _state.LastPath = VaultService.IsInside(_cwd) ? home : _cwd;
         StateStore.Save(_state);
+        App.FolderLog($"closed done {closeSw.ElapsedMilliseconds}ms");
     }
 
     // ============================================================ 全屏
