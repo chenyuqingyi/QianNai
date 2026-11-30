@@ -79,6 +79,9 @@ public partial class MainWindow : Window
     // 冷启动动画：窗口首次显示时淡入并让内容轻微上浮
     private bool _launchAnimation;
 
+    // 启动耗时打点（仅 FF_PERF_LOG=1 时写入 %TEMP%\ff_perf.log）
+    private static readonly System.Diagnostics.Stopwatch LaunchSw = System.Diagnostics.Stopwatch.StartNew();
+
     // 图标网格缩放 / PDF 会话
     private List<DriveVm> _drives = new();
     private double _tileSize = 96;
@@ -87,13 +90,17 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        PerfLog("ctor begin");
         InitializeComponent();
+        PerfLog("ctor: xaml");
         _state = StateStore.Load();
         _themeMode = _state.Theme;
+        PerfLog("ctor: state");
 
         // 开机自启动项跟随当前 exe 自愈（设置里关闭则移除）；优先级在界面出现前应用
         AutoStartService.Apply(_state.AutoStart);
         AutoStartService.ApplyPriority(_state.ProcessPriority);
+        PerfLog("ctor: autostart");
 
         Width = Math.Max(1080, _state.WindowWidth);
         Height = Math.Max(560, _state.WindowHeight);
@@ -126,8 +133,11 @@ public partial class MainWindow : Window
         Native.ConstrainMaximizeToWorkArea(this);
 
         InitColumns();
+        PerfLog("ctor: columns");
         ApplyFontFamily();
+        PerfLog("ctor: font");
         _mediaTimer.Tick += (_, _) => UpdateMediaPosition();
+        PerfLog("ctor done");
     }
 
     /// <summary>启动时每天最多检查一次更新；失败静默，手动检查在 设置 → 关于 / 更新。</summary>
@@ -409,24 +419,29 @@ public partial class MainWindow : Window
         if (!_launchAnimation) return;
         _launchAnimation = false;
 
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        // 等首帧渲染完再开始，避免初始化工作把动画卡在半透明状态
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
         {
-            EasingFunction = ease,
-        });
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
+            {
+                EasingFunction = ease,
+            });
 
-        if (WindowState == WindowState.Normal && Content is UIElement root)
-        {
-            var move = new TranslateTransform(0, 10);
-            root.RenderTransform = move;
-            move.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-        }
+            if (WindowState == WindowState.Normal && Content is UIElement root)
+            {
+                var move = new TranslateTransform(0, 6);
+                root.RenderTransform = move;
+                move.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+        }));
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         PlayLaunchAnimation();
+        PerfLog("loaded begin");
 
         string fallback = _state.LastPath ?? "";
 
@@ -447,6 +462,7 @@ public partial class MainWindow : Window
             _tabs.Add(new TabState { Cwd = fallback });
             _tabIndex = 0;
         }
+        PerfLog("tabs done");
 
         ApplyTheme(_themeMode, save: false);
         SetViewMode(_state.View, save: false);
@@ -454,12 +470,7 @@ public partial class MainWindow : Window
         SetPreviewVisible(_state.ShowPreview, save: false);
         ApplyTitleBarVisibility();
         SetMultiSelectMode(false);   // 多选模式是会话级状态，启动总是关闭
-        ReloadPlugins();
-        SyncTakeover();
-
-        // 文件夹打开接管：每次启动按当前 exe 路径重写一次，避免程序移动后失效
-        if (_state.FolderOpenHandler && Environment.ProcessPath is { } exePath)
-            FolderOpenService.Apply(true, exePath);
+        PerfLog("ui settings done");
 
         // 每次启动都保证私密空间与文件夹锁处于锁定状态（除非用户关闭了启动锁定）
         if (_state.VaultLockOnStart && !VaultService.IsLocked)
@@ -468,6 +479,7 @@ public partial class MainWindow : Window
         }
         try { FolderLockService.LockAll(); } catch { }
         UpdateVaultUi();
+        PerfLog("locks done");
 
         _treeCollapsed = _state.TreeCollapsed;
         ApplyTreeState();
@@ -494,12 +506,27 @@ public partial class MainWindow : Window
             _pendingShellOpen = null;
             navTask = NavigateAsync(pending, push: true);
         }
+        PerfLog("nav started");
         await navTask;
+        PerfLog("nav done");
         UpdateTabStrip();
         UpdateWindowTitle();
         UpdateNameColumn();
         UpdatePaneFocusVisuals();
         ActiveList.Focus();
+
+        // 首帧已出：插件扫描、接管监听、文件夹关联重写都推迟到首帧之后，避免拖慢冷启动
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            ReloadPlugins();
+            PerfLog("deferred plugins done");
+            SyncTakeover();
+            PerfLog("deferred takeover done");
+        }));
+
+        // 文件夹打开接管：每次启动按当前 exe 路径重写一次，避免程序移动后失效
+        if (_state.FolderOpenHandler && Environment.ProcessPath is { } exePath)
+            _ = Task.Run(() => FolderOpenService.Apply(true, exePath));
 
         // 启动时每天最多检查一次更新，不阻塞目录浏览
         _ = CheckDailyUpdateAsync();
@@ -3136,7 +3163,7 @@ public partial class MainWindow : Window
         {
             System.IO.File.AppendAllText(
                 System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ff_perf.log"),
-                $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n");
+                $"{DateTime.Now:HH:mm:ss.fff} +{LaunchSw.ElapsedMilliseconds}ms {message}\r\n");
         }
         catch { }
     }
