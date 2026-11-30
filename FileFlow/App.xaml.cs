@@ -24,9 +24,9 @@ public partial class App : Application
         // 极短命启动器：外壳只等它退出，真正的 GUI 进程由它拉起后立即返回
         if (e.Args.Any(a => a.Equals("--open-folder-launch", StringComparison.OrdinalIgnoreCase)))
         {
-            string? spawnPath = e.Args.FirstOrDefault(a =>
-                !a.StartsWith("--") && (Directory.Exists(a) || File.Exists(a)));
-            if (spawnPath != null) SpawnFolderOpen(spawnPath);
+            // 注册表命令只会带一个路径；不做磁盘探测，避免断网或慢盘拖住启动器
+            string? spawnPath = e.Args.FirstOrDefault(a => !a.StartsWith("--"));
+            if (!string.IsNullOrWhiteSpace(spawnPath)) SpawnFolderOpen(spawnPath);
             Shutdown(0);
             return;
         }
@@ -45,15 +45,22 @@ public partial class App : Application
 
         // 其他程序「打开文件夹」时会带路径启动本程序：已有实例就把路径转发过去。
         // 只有带 --open-folder 的调用才转发；用户手动启动（即使是带路径的第二个实例）保持独立多开。
-        string? openPath = e.Args.FirstOrDefault(a =>
-            !a.StartsWith("--") && (Directory.Exists(a) || File.Exists(a)));
+        string? openPath = e.Args.FirstOrDefault(a => !a.StartsWith("--"));
 
         bool firstInstance = TryBecomeServer();
         FolderLog($"start args=[{string.Join(" ", e.Args)}] openPath={openPath ?? "-"} folderLaunch={folderOpenLaunch} server={firstInstance}");
 
-        if (folderOpenLaunch && !firstInstance && openPath != null && TryForwardOpenPath(openPath))
+        if (folderOpenLaunch && !firstInstance && openPath != null)
         {
-            FolderLog("forward ok, exit second instance");
+            if (TryForwardOpenPath(openPath, attempts: 14, timeoutMs: 200))
+            {
+                FolderLog("forward ok, exit second instance");
+            }
+            else
+            {
+                // 已有服务实例但暂时忙：放弃本次请求，避免压力下叠加新的主窗口
+                FolderLog("server exists but forward failed, drop request");
+            }
             Shutdown(0);
             return;
         }
@@ -69,9 +76,10 @@ public partial class App : Application
         // 正常启动：手动创建主窗口（App.xaml 不再使用 StartupUri，避免命令行模式误建窗口）
         var win = new MainWindow();
         MainWindow = win;
-        win.Show();
 
+        // 先开始接收转发，再显示窗口：冷启动期间也能接住其他程序的打开请求
         if (firstInstance) StartOpenPathServer(win);
+        win.Show();
         if (openPath != null) win.OpenPathFromShell(openPath);
     }
 
@@ -82,8 +90,8 @@ public partial class App : Application
         {
             AllowSetForegroundWindow(-1);   // ASFW_ANY：允许窗口带到前台
 
-            // 连续打开时优先复用已运行实例，不再为每次点击启动一个 GUI 子进程
-            if (HasOtherInstance() && TryForwardOpenPath(path, 6))
+            // 零等待探测：有监听实例时立即转发，没有实例时立即转为拉起 GUI，不枚举进程
+            if (TryForwardOpenPath(path, attempts: 1, timeoutMs: 0))
             {
                 FolderLog("launcher forwarded to running instance");
                 return;
@@ -104,19 +112,6 @@ public partial class App : Application
         catch
         {
             // 启动失败时由外壳按失败处理，不影响已运行实例
-        }
-    }
-
-    private static bool HasOtherInstance()
-    {
-        try
-        {
-            return Process.GetProcessesByName("FileFlow")
-                .Any(p => p.Id != Environment.ProcessId);
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -147,31 +142,34 @@ public partial class App : Application
 
     /// <summary>
     /// 接收其他实例转发过来的「打开文件夹」路径。
-    /// 始终保持一个监听实例，并为每个连接单独处理，避免连续打开时出现「等上一单处理完」的空档。
+    /// 使用多个并行等待位，压力测试时大量启动器同时连接也能立即被接收。
     /// </summary>
     private static void StartOpenPathServer(MainWindow win)
     {
-        _ = Task.Run(async () =>
+        for (int i = 0; i < 8; i++)
+            _ = Task.Run(() => AcceptOpenPathLoopAsync(win));
+    }
+
+    private static async Task AcceptOpenPathLoopAsync(MainWindow win)
+    {
+        while (true)
         {
-            while (true)
+            NamedPipeServerStream? server = null;
+            try
             {
-                NamedPipeServerStream? server = null;
-                try
-                {
-                    server = new NamedPipeServerStream(OpenPathPipe, PipeDirection.In, 8,
-                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                    await server.WaitForConnectionAsync();
-                    _ = HandleOpenPathClientAsync(server, win);
-                    server = null;   // 所有权交给连接处理任务
-                }
-                catch (Exception ex)
-                {
-                    FolderLog("server error " + ex.Message);
-                    server?.Dispose();
-                    await Task.Delay(200);
-                }
+                server = new NamedPipeServerStream(OpenPathPipe, PipeDirection.In, 32,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await server.WaitForConnectionAsync();
+                _ = HandleOpenPathClientAsync(server, win);
+                server = null;   // 所有权交给连接处理任务
             }
-        });
+            catch (Exception ex)
+            {
+                FolderLog("server error " + ex.Message);
+                server?.Dispose();
+                await Task.Delay(200);
+            }
+        }
     }
 
     private static async Task HandleOpenPathClientAsync(NamedPipeServerStream server, MainWindow win)
@@ -186,12 +184,13 @@ public partial class App : Application
                 if (!string.IsNullOrWhiteSpace(line))
                 {
                     int seq = Interlocked.Increment(ref _openRequestSeq);
-                    await win.Dispatcher.InvokeAsync(() =>
+                    // 不等待 UI 线程：读取线程立即回到等待连接，UI 忙时也不会堵住后续请求
+                    _ = win.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         // 连续快速打开时只让最后一次生效，避免旧请求覆盖新请求
                         if (seq == Volatile.Read(ref _openRequestSeq))
                             win.OpenPathFromShell(line);
-                    });
+                    }), DispatcherPriority.Input);
                 }
             }
         }
@@ -204,15 +203,15 @@ public partial class App : Application
     private static int _openRequestSeq;
 
     /// <summary>把路径发给已在运行的实例；没有实例或连接失败返回 false。</summary>
-    private static bool TryForwardOpenPath(string path, int attempts = 8)
+    private static bool TryForwardOpenPath(string path, int attempts = 8, int timeoutMs = 150)
     {
-        // 已运行实例若管道未就绪，最多等约 1.6s；再久就直接新开窗口，避免「打开要十秒」
         for (int attempt = 0; attempt < attempts; attempt++)
         {
             try
             {
                 using var client = new NamedPipeClientStream(".", OpenPathPipe, PipeDirection.Out);
-                client.Connect(150);
+                // 第一次零等待：没有监听实例时立即失败，不拖慢冷启动
+                client.Connect(attempt == 0 ? 0 : timeoutMs);
                 using var writer = new StreamWriter(client, new UTF8Encoding(false)) { AutoFlush = true };
                 writer.WriteLine(path);
                 FolderLog($"forward attempt={attempt} path={path}");
@@ -221,7 +220,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 FolderLog($"forward attempt={attempt} failed {ex.Message}");
-                Thread.Sleep(50);
+                if (attempt + 1 < attempts) Thread.Sleep(50);
             }
         }
         return false;

@@ -67,7 +67,11 @@ public partial class MainWindow
 
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
-            _ = NavigateAsync(target);
+
+            // 已经在目标目录时只激活窗口：压力测试下反复打开同一目录不再重复导航
+            string current = _cwd.TrimEnd('\\');
+            if (!string.Equals(current, target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                _ = NavigateAsync(target);
         }
         catch (Exception ex)
         {
