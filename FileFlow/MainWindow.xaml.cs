@@ -79,6 +79,9 @@ public partial class MainWindow : Window
     // 冷启动动画：窗口首次显示时淡入并让内容轻微上浮
     private bool _launchAnimation;
 
+    // 更新安装前的程序退出：跳过「正在传输 / 外壳模式」的关闭确认
+    internal bool ExitForUpdate;
+
     // 启动耗时打点（仅 FF_PERF_LOG=1 时写入 %TEMP%\ff_perf.log）
     private static readonly System.Diagnostics.Stopwatch LaunchSw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -153,8 +156,11 @@ public partial class MainWindow : Window
 
             if (_state.AutoInstallUpdates)
             {
-                ShowToast($"正在自动更新到 {info.Version}…");
+                ShowToast($"正在下载更新 {info.Version}…");
                 await UpdateService.DownloadAndInstallSilentlyAsync(info);
+                ShowToast($"安装程序已启动，程序将退出并自动重启到 {info.Version}");
+                await Task.Delay(1200);
+                ExitForUpdate = true;
                 Application.Current.Shutdown();
                 return;
             }
@@ -1314,6 +1320,9 @@ public partial class MainWindow : Window
     /// <summary>传输进行中 / 正作为系统外壳时，关闭主窗口前先确认。</summary>
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        // 更新安装前的退出由用户确认过，不再被传输/外壳确认拦下
+        if (ExitForUpdate) return;
+
         if (ShellReplacementService.IsFileFlowShell())
         {
             bool exitShell = ConfirmWindow.Ask(this,

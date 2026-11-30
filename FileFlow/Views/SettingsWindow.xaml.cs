@@ -1644,33 +1644,36 @@ public partial class SettingsWindow : Window
                 return;
             }
 
-            bool auto = _state.AutoInstallUpdates;
-            UpdateStatusText.Text = auto
-                ? $"发现 {info.Version}，正在自动更新…"
-                : $"发现新版本 {info.Version}";
+            UpdateStatusText.Text = $"发现新版本 {info.Version}";
 
-            if (!auto)
+            // 手动检查始终先确认：更新会退出并重启程序，不能无声消失
+            string notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : "\n\n" + info.Notes;
+            var answer = MessageBox.Show(this,
+                $"发现新版本 {info.Version}{notes}\n\n现在下载并安装吗？\n安装时程序会自动退出，完成后重新打开。",
+                "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (answer != MessageBoxResult.Yes)
             {
-                string notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : "\n\n" + info.Notes;
-                var answer = MessageBox.Show(this,
-                    $"发现新版本 {info.Version}{notes}\n\n现在下载并打开安装包吗？",
-                    "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
-                if (answer != MessageBoxResult.Yes) return;
+                UpdateStatusText.Text = $"发现新版本 {info.Version}，已取消安装";
+                return;
             }
 
             UpdateStatusText.Text = "正在下载…";
             var progress = new Progress<double>(p =>
                 UpdateStatusText.Text = $"正在下载… {p:P0}");
-            if (auto)
+            if (_state.AutoInstallUpdates)
             {
                 await UpdateService.DownloadAndInstallSilentlyAsync(info, progress);
-                UpdateStatusText.Text = "正在静默安装…";
+                UpdateStatusText.Text = "安装程序已启动，程序将退出并自动重启…";
             }
             else
             {
                 await UpdateService.DownloadAndRunAsync(info, progress);
-                UpdateStatusText.Text = "安装包已打开，程序即将退出";
+                UpdateStatusText.Text = "安装包已打开，程序将退出…";
             }
+
+            // 让用户看到最后状态再退出，交给安装程序完成更新
+            await Task.Delay(1500);
+            if (Application.Current.MainWindow is MainWindow main) main.ExitForUpdate = true;
             Application.Current.Shutdown();
         }
         catch (Exception ex)
