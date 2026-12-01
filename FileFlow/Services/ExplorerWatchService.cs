@@ -11,37 +11,54 @@ namespace FileFlow.Services;
 /// 而是监听新打开的资源管理器文件夹窗口，读取它的当前路径后：
 ///   1) 用千奈打开同一路径；
 ///   2) 关闭那个资源管理器窗口。
-/// 用户视角是「千奈打开了文件夹」，代价是资源管理器窗口闪现约 0.3~0.6 秒。
+/// 用户视角是「千奈打开了文件夹」，代价是资源管理器窗口闪现约 0.3 秒。
 ///
-/// 监听方式：SetWinEventHook(EVENT_OBJECT_SHOW) + 类名过滤（CabinetWClass），
+/// 监听方式：SetWinEventHook(EVENT_OBJECT_SHOW ~ EVENT_OBJECT_NAMECHANGE) +
+/// 100ms 轮询兜底，类名过滤（CabinetWClass）。NAMECHANGE（标题 = 导航完成）
+/// 是"可接管瞬间"的精确信号，轮询兜底保证 hook 派发不可靠时接管仍生效。
 /// 只接管能解析出本地文件系统路径的窗口；「此电脑」「回收站」等 shell
 /// 命名空间位置保持原生资源管理器不动。
+/// 已知边界（Windows 平台限制）：SHOpenFolderAndSelectItems（「打开文件所在位置」）
+/// 在桌面已有 explorer 窗口时复用该窗口导航，不产生新窗口，无法接管。
 /// </summary>
 internal static class ExplorerWatchService
 {
     private const uint EVENT_OBJECT_SHOW = 0x8002;
+    private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
     private const uint WINEVENT_OUTOFCONTEXT = 0;
     private const int OBJID_WINDOW = 0;
     private const uint WM_CLOSE = 0x0010;
+
+    private const int PollIntervalMs = 100;     // 轮询兜底间隔（发现延迟均值 = 半个间隔）
+    private const int RetryCooldownMs = 200;    // 一次接管尝试失败后的冷却（防重试风暴）
+    private const int GiveUpAfterMs = 5000;     // 窗口出现超过该时长仍无法接管：永久放行
 
     private static WinEventProc? _hookProc;
     private static IntPtr _hook;
     private static System.Threading.Timer? _pollTimer;
     private static System.Windows.Threading.Dispatcher? _dispatcher;
     private static Action<string>? _onOpenPath;
-    private static readonly HashSet<long> _handled = new();
+    private static readonly HashSet<long> _released = new();            // 永久放行（接管成功 / shell 命名空间 / 超时）
+    private static readonly Dictionary<long, DateTime> _lastAttempt = new();
+    private static readonly Dictionary<long, DateTime> _firstSeen = new();
+    private static readonly HashSet<long> _inFlight = new();            // 正在执行 TakeOver 的窗口（并发去重）
     private static readonly object _lock = new();
 
     /// <summary>开始监听。onOpenPath 在 UI 线程上被调用（传文件夹路径）。</summary>
     internal static void Start(System.Windows.Threading.Dispatcher dispatcher, Action<string> onOpenPath)
     {
         Stop();
-        lock (_lock) _handled.Clear();
+        lock (_lock)
+        {
+            _released.Clear();
+            _lastAttempt.Clear();
+            _firstSeen.Clear();
+        }
 
         _dispatcher = dispatcher;
         _onOpenPath = onOpenPath;
 
-        // 启动前已存在的资源管理器窗口标记为已处理：只接管监听开始之后新开的窗口，
+        // 启动前已存在的资源管理器窗口永久放行：只接管监听开始之后新开的窗口，
         // 避免用户正在使用的窗口被误关。
         EnumWindows((hwnd, _) =>
         {
@@ -50,17 +67,17 @@ internal static class ExplorerWatchService
             {
                 string cls = sb.ToString();
                 if (cls == "CabinetWClass" || cls == "ExploreWClass")
-                    lock (_lock) _handled.Add(hwnd.ToInt64());
+                    lock (_lock) _released.Add(hwnd.ToInt64());
             }
             return true;
         }, IntPtr.Zero);
 
         _hookProc = OnWinEvent;
-        _hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+        // SHOW：新窗口出现；NAMECHANGE：标题变化（explorer 导航完成瞬间，路径此刻可读）
+        _hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
 
-        // WinEventHook 的派发并非总是可靠（SHOW 事件时窗口可能仍不可见被过滤），
-        // 轮询兜底保证接管一定生效：每 300ms 枚举一次顶层窗口，发现新 CabinetWClass 即接管。
-        _pollTimer = new System.Threading.Timer(_ => PollTick(), null, 300, 300);
+        // WinEventHook 的派发并非总是可靠，轮询兜底保证接管一定生效。
+        _pollTimer = new System.Threading.Timer(_ => PollTick(), null, PollIntervalMs, PollIntervalMs);
 
         App.FolderLog("watch: started hook=0x" + _hook.ToString("X"));
     }
@@ -79,7 +96,24 @@ internal static class ExplorerWatchService
         App.FolderLog("watch: stopped");
     }
 
-    /// <summary>轮询兜底：枚举顶层窗口，发现未处理过的资源管理器文件夹窗口就接管。</summary>
+    /// <summary>节流判定：未永久放行、不在冷却期则认领一次尝试机会。</summary>
+    private static bool TryClaim(long key)
+    {
+        lock (_lock)
+        {
+            if (_released.Contains(key)) return false;
+            if (_inFlight.Contains(key)) return false;   // 已有接管流程在跑，不重复启动
+            var now = DateTime.UtcNow;
+            if (_lastAttempt.TryGetValue(key, out var last) &&
+                (now - last).TotalMilliseconds < RetryCooldownMs) return false;
+            _lastAttempt[key] = now;
+            if (!_firstSeen.ContainsKey(key)) _firstSeen[key] = now;
+            _inFlight.Add(key);
+            return true;
+        }
+    }
+
+    /// <summary>轮询兜底：枚举顶层窗口，发现资源管理器文件夹窗口就接管。</summary>
     private static void PollTick()
     {
         try
@@ -88,16 +122,13 @@ internal static class ExplorerWatchService
             EnumWindows((hwnd, _) =>
             {
                 long key = hwnd.ToInt64();
-                bool isNew;
-                lock (_lock) isNew = _handled.Add(key);
-                if (!isNew) return true;
-
                 sb.Clear();
                 if (GetClassName(hwnd, sb, 256) == 0 ||
                     (sb.ToString() != "CabinetWClass" && sb.ToString() != "ExploreWClass"))
                 {
                     return true;
                 }
+                if (!TryClaim(key)) return true;
 
                 App.FolderLog("watch: poll found explorer hwnd=0x" + key.ToString("X"));
                 System.Threading.ThreadPool.QueueUserWorkItem(_ => TakeOver(key));
@@ -119,18 +150,15 @@ internal static class ExplorerWatchService
             if (hwnd == IntPtr.Zero) return;
 
             long key = hwnd.ToInt64();
-            bool isNew;
-            lock (_lock) isNew = _handled.Add(key);
-            if (!isNew) return;
-
             var sb = new StringBuilder(256);
             if (GetClassName(hwnd, sb, 256) == 0 ||
                 (sb.ToString() != "CabinetWClass" && sb.ToString() != "ExploreWClass"))
             {
                 return;
             }
+            if (!TryClaim(key)) return;
 
-            App.FolderLog("watch: hook found explorer hwnd=0x" + key.ToString("X"));
+            App.FolderLog("watch: hook found explorer evt=0x" + evt.ToString("X") + " hwnd=0x" + key.ToString("X"));
             // 后台线程处理：等待窗口完成首次导航后读取路径
             System.Threading.ThreadPool.QueueUserWorkItem(_ => TakeOver(key));
         }
@@ -145,10 +173,15 @@ internal static class ExplorerWatchService
         IntPtr hwnd = new IntPtr(hwndValue);
         try
         {
-            // 等待 explorer 完成首次导航（路径就绪）
+            // 等待 explorer 完成首次导航（路径就绪）；NAMECHANGE 触发时通常第一轮即成功
             string lastDiag = "";
-            for (int waited = 0; waited < 1200; waited += 100)
+            for (int waited = 0; waited < 1200; waited += 50)
             {
+                // SHOW/NAMECHANGE/轮询可能同时认领同一窗口：已被并行流程接管则退出
+                lock (_lock)
+                {
+                    if (_released.Contains(hwndValue)) return;
+                }
                 (string? path, bool resolved, string diag) = ReadWindowPath(hwnd);
                 lastDiag = diag;
                 if (!string.IsNullOrEmpty(path))
@@ -160,22 +193,34 @@ internal static class ExplorerWatchService
                     {
                         dispatcher.BeginInvoke(new Action(() => open(path)));
                     }
-                    // 让千奈窗口先出现，再关掉资源管理器窗口，减少视觉跳变
-                    System.Threading.Thread.Sleep(150);
+                    lock (_lock) _released.Add(hwndValue);
+                    // 立即关闭资源管理器窗口：千奈窗口此时已开始显示，
+                    // explorer 的关闭动画恰好填充窗口切换间隙，缩短闪现时间
                     PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
                 if (resolved)
                     break;   // 确定是 shell 命名空间等非文件路径：立即放行，不空耗重试
-                System.Threading.Thread.Sleep(100);
+                System.Threading.Thread.Sleep(50);
             }
             // 始终拿不到文件系统路径（shell 命名空间，如「此电脑」「回收站」）：放行。
-            // 保留 _handled 标记：该窗口不再参与接管，避免轮询每 300ms 无限重试。
+            lock (_lock)
+            {
+                if (_firstSeen.TryGetValue(hwndValue, out var seen) &&
+                    (DateTime.UtcNow - seen).TotalMilliseconds > GiveUpAfterMs)
+                {
+                    _released.Add(hwndValue);   // 超时永久放行：该窗口不再参与接管
+                }
+            }
             App.FolderLog("watch: no filesystem path, keep explorer hwnd=0x" + hwndValue.ToString("X") + " diag=" + lastDiag);
         }
         catch (Exception ex)
         {
             App.FolderLog("watch: takeover error " + ex.Message);
+        }
+        finally
+        {
+            lock (_lock) _inFlight.Remove(hwndValue);
         }
     }
 
