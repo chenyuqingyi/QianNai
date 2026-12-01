@@ -148,7 +148,7 @@ internal static class ExplorerWatchService
             // 等待 explorer 完成首次导航（路径就绪）
             for (int waited = 0; waited < 1200; waited += 100)
             {
-                string? path = ReadWindowPath(hwnd);
+                (string? path, bool resolved, string diag) = ReadWindowPath(hwnd);
                 if (!string.IsNullOrEmpty(path))
                 {
                     App.FolderLog("watch: takeover hwnd=0x" + hwndValue.ToString("X") + " path=" + path);
@@ -163,10 +163,12 @@ internal static class ExplorerWatchService
                     PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
+                if (resolved)
+                    break;   // 确定是 shell 命名空间等非文件路径：立即放行，不空耗重试
                 System.Threading.Thread.Sleep(100);
             }
-            // 始终拿不到文件系统路径（shell 命名空间）：放行，保留原生窗口
-            lock (_lock) _handled.Remove(hwndValue);
+            // 始终拿不到文件系统路径（shell 命名空间，如「此电脑」「回收站」）：放行。
+            // 保留 _handled 标记：该窗口不再参与接管，避免轮询每 300ms 无限重试。
             App.FolderLog("watch: no filesystem path, keep explorer hwnd=0x" + hwndValue.ToString("X"));
         }
         catch (Exception ex)
@@ -175,59 +177,129 @@ internal static class ExplorerWatchService
         }
     }
 
-    /// <summary>通过 IShellWindows 枚举找到 hwnd 对应的浏览器窗口并读取其本地路径。</summary>
-    private static string? ReadWindowPath(IntPtr hwnd)
+    /// <summary>
+    /// 通过 IShellWindows 枚举找到 hwnd 对应的浏览器窗口并读取其本地路径。
+    /// 返回 (path, resolved)：path 非空 = 接管；resolved = 已确定该窗口不是文件系统路径
+    /// （立即放行）；否则未就绪，调用方继续等待。
+    ///
+    /// browser 对象的属性一律走 IDispatch 晚期绑定（InvokeMember，与系统脚本宿主一致），
+    /// 不直调 IWebBrowserApp vtable：Win11 上 explorer 的 tab 对象 vtable 直调
+    /// get_HWND 返回 0、get_LocationName 直接 AccessViolation（槽位语义已变化）。
+    /// </summary>
+    private static (string? Path, bool Resolved, string Diag) ReadWindowPath(IntPtr hwnd)
     {
         try
         {
             var shellWindows = (IShellWindows?)Activator.CreateInstance(
                 Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"), true)!);
-            if (shellWindows == null) return null;
+            if (shellWindows == null) return (null, false, "no ShellWindows");
 
-            Guid webBrowserAppIid = new("0002DF05-0000-0000-C000-000000000046");
-            if (shellWindows.get_Count(out int count) != 0) return null;
+            int countHr = shellWindows.get_Count(out int count);
+            if (countHr != 0)
+            {
+                App.FolderLog("watch: get_Count hr=0x" + countHr.ToString("X8"));
+                return (null, false, "get_Count hr=0x" + countHr.ToString("X8"));
+            }
+
+            int matched = 0;
+            int itemFails = 0;
+            string lastSeenName = "";
+            string lastSeenUrl = "";
 
             for (int i = 0; i < count; i++)
             {
                 var index = VARIANT.FromInt32(i);
-                if (shellWindows.Item(ref index, out IntPtr dispatch) != 0 || dispatch == IntPtr.Zero)
+                int itemHr = shellWindows.Item(ref index, out IntPtr dispatch);
+                if (itemHr != 0 || dispatch == IntPtr.Zero)
+                {
+                    itemFails++;
                     continue;
+                }
 
-                IntPtr browserPtr = IntPtr.Zero;
                 try
                 {
-                    if (Marshal.QueryInterface(dispatch, ref webBrowserAppIid, out browserPtr) == 0)
+                    object? browser = Marshal.GetObjectForIUnknown(dispatch);
+                    if (browser == null) continue;
+
+                    long hwndVal = 0;
+                    object? hwndObj = InvokeDisp(browser, "HWND");
+                    if (hwndObj is long l) hwndVal = l;
+                    else if (hwndObj is int i32) hwndVal = i32;
+                    else if (hwndObj is short s) hwndVal = s;
+
+                    string? locName = InvokeDisp(browser, "LocationName") as string;
+                    string? locUrl = InvokeDisp(browser, "LocationURL") as string;
+                    lastSeenName = locName ?? "";
+                    lastSeenUrl = locUrl ?? "";
+
+                    bool match;
+                    if (hwndVal != 0)
                     {
-                        var browser = (IWebBrowserAppFull)Marshal.GetObjectForIUnknown(browserPtr);
-                        if (browser.get_HWND(out IntPtr windowHandle) == 0 && windowHandle == hwnd)
+                        // 经典路径：get_HWND 返回有效顶层（或子）窗口句柄，
+                        // 用 GetAncestor(GA_ROOT) 归一化后与目标顶层窗口比较
+                        IntPtr root = GetAncestor(new IntPtr(hwndVal), GA_ROOT);
+                        if (root == IntPtr.Zero) root = new IntPtr(hwndVal);
+                        match = root == hwnd;
+                    }
+                    else if (!string.IsNullOrEmpty(locName))
+                    {
+                        // 备用：get_HWND 为 0 时按窗口标题匹配（顶层标题 = 当前文件夹显示名，
+                        // Win11 形如「Windows - 文件资源管理器」）
+                        string title = GetWindowText(hwnd);
+                        match = string.Equals(title, locName, StringComparison.OrdinalIgnoreCase)
+                            || title.StartsWith(locName + " - ", StringComparison.OrdinalIgnoreCase)
+                            || title.StartsWith(locName + " (", StringComparison.OrdinalIgnoreCase);
+                    }
+                    else
+                    {
+                        match = false;
+                    }
+
+                    if (match)
+                    {
+                        matched++;
+                        if (string.IsNullOrEmpty(locUrl))
+                            return (null, false, "matched url-empty");   // 尚未导航完成：继续等待
+                        if (locUrl.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (browser.get_LocationURL(out IntPtr urlBstr) == 0 && urlBstr != IntPtr.Zero)
-                            {
-                                string url = Marshal.PtrToStringBSTR(urlBstr) ?? "";
-                                Marshal.FreeBSTR(urlBstr);
-                                if (url.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    string path = Uri.UnescapeDataString(url.Substring("file:///".Length))
-                                        .Replace('/', '\\');
-                                    if (Directory.Exists(path)) return path;
-                                }
-                                return null;   // shell 命名空间等非文件路径：放行
-                            }
+                            string path = Uri.UnescapeDataString(locUrl.Substring("file:///".Length))
+                                .Replace('/', '\\');
+                            return Directory.Exists(path) ? (path, true, "ok") : (null, true, "file-url-missing");
                         }
+                        return (null, true, "ns-url " + locUrl);   // shell 命名空间等非文件路径：放行
                     }
                 }
                 finally
                 {
-                    if (browserPtr != IntPtr.Zero) Marshal.Release(browserPtr);
                     Marshal.Release(dispatch);
                 }
             }
+            return (null, false, "count=" + count + " itemFails=" + itemFails
+                + " matched=" + matched
+                + " name=" + (lastSeenName.Length > 0 ? lastSeenName : "-")
+                + " url=" + (lastSeenUrl.Length > 0 ? lastSeenUrl : "-")
+                + " title=" + GetWindowText(hwnd));
         }
         catch (Exception ex)
         {
             App.FolderLog("watch: readpath error " + ex.Message);
         }
-        return null;
+        return (null, false, "exception");
+    }
+
+    /// <summary>通过 IDispatch 晚期绑定读取 COM 对象属性（失败返回 null）。</summary>
+    private static object? InvokeDisp(object target, string member)
+    {
+        try
+        {
+            return target.GetType().InvokeMember(member,
+                System.Reflection.BindingFlags.GetProperty | System.Reflection.BindingFlags.InvokeMethod,
+                null, target, Array.Empty<object>());
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     // —— Win32 / COM ——
@@ -246,6 +318,21 @@ internal static class ExplorerWatchService
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    private const uint GA_ROOT = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr hWnd, StringBuilder text, int maxCount);
+
+    /// <summary>读取窗口标题（失败返回空串）。</summary>
+    private static string GetWindowText(IntPtr hwnd)
+    {
+        var sb = new StringBuilder(256);
+        return GetWindowTextW(hwnd, sb, 256) > 0 ? sb.ToString() : "";
+    }
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -285,74 +372,19 @@ internal interface IShellWindows
     [PreserveSig] int Invoke(int dispIdMember, ref Guid riid, uint lcid, ushort wFlags,
         IntPtr pDispParams, IntPtr pVarResult, IntPtr pExcepInfo, IntPtr puArgErr);
 
-    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
-        int swfwOptions, out IntPtr ppdispOut);
+    // IShellWindows 方法槽位必须与 exdisp.h 严格一致（get_Count 在最前）：
+    // get_Count, Item, _NewEnum, FindWindowSW, Register, RegisterPending,
+    // Revoke, OnNavigate, OnActivated, OnCreated, ...
+    // 参照 Files.App.Launcher（files-community/Files）使用的 SDK 头文件顺序。
+    [PreserveSig] int get_Count(out int pCount);
     [PreserveSig] int Item(ref VARIANT index, out IntPtr ppid);
     [PreserveSig] int _NewEnum(out IntPtr ppunk);
+    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
+        int swfwOptions, out IntPtr ppdispOut);
     [PreserveSig] int Register(IntPtr punk, int hwnd, int swClass, out int plCookie);
     [PreserveSig] int RegisterPending(int lThreadId, IntPtr pvarloc, IntPtr pvarlocRoot, int swClass, out int plCookie);
     [PreserveSig] int Revoke(int lCookie);
     [PreserveSig] int OnNavigate(int lCookie, IntPtr pvarloc);
     [PreserveSig] int OnActivated(int lCookie, bool fActive);
     [PreserveSig] int OnCreated(int lCookie, IntPtr punk);
-    [PreserveSig] int get_Count(out int pCount);
-}
-
-/// <summary>扁平声明 IWebBrowserApp 的完整 vtable（IDispatch + IWebBrowser + IWebBrowserApp）。</summary>
-[ComVisible(true), ComImport, Guid("0002DF05-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
-internal interface IWebBrowserAppFull
-{
-    // IDispatch
-    [PreserveSig] int GetTypeInfoCount(out uint pctinfo);
-    [PreserveSig] int GetTypeInfo(uint iTInfo, uint lcid, out IntPtr ppTInfo);
-    [PreserveSig] int GetIDsOfNames(ref Guid riid, IntPtr rgszNames, uint cNames, uint lcid, IntPtr rgDispId);
-    [PreserveSig] int Invoke(int dispIdMember, ref Guid riid, uint lcid, ushort wFlags,
-        IntPtr pDispParams, IntPtr pVarResult, IntPtr pExcepInfo, IntPtr puArgErr);
-    // IWebBrowser
-    [PreserveSig] int GoBack();
-    [PreserveSig] int GoForward();
-    [PreserveSig] int GoHome();
-    [PreserveSig] int GoSearch();
-    [PreserveSig] int Navigate(IntPtr url, IntPtr flags, IntPtr targetFrameName, IntPtr postData, IntPtr headers);
-    [PreserveSig] int Refresh();
-    [PreserveSig] int Refresh2(IntPtr level);
-    [PreserveSig] int Stop();
-    [PreserveSig] int get_Application(out IntPtr ppDisp);
-    [PreserveSig] int get_Parent(out IntPtr ppDisp);
-    [PreserveSig] int get_Container(out IntPtr ppDisp);
-    [PreserveSig] int get_Document(out IntPtr ppDisp);
-    [PreserveSig] int get_TopLevelContainer(out short pBool);
-    [PreserveSig] int get_Type(out IntPtr type);
-    [PreserveSig] int get_Left(out int value);
-    [PreserveSig] int put_Left(int value);
-    [PreserveSig] int get_Top(out int value);
-    [PreserveSig] int put_Top(int value);
-    [PreserveSig] int get_Width(out int value);
-    [PreserveSig] int put_Width(int value);
-    [PreserveSig] int get_Height(out int value);
-    [PreserveSig] int put_Height(int value);
-    [PreserveSig] int get_LocationName(out IntPtr locationName);
-    [PreserveSig] int get_LocationURL(out IntPtr locationUrl);
-    [PreserveSig] int get_Busy(out short pBool);
-    // IWebBrowserApp
-    [PreserveSig] int Quit();
-    [PreserveSig] int ClientToWindow(ref int width, ref int height);
-    [PreserveSig] int PutProperty(IntPtr property, IntPtr value);
-    [PreserveSig] int GetProperty(IntPtr property, IntPtr value);
-    [PreserveSig] int get_Name(out IntPtr name);
-    [PreserveSig] int get_HWND(out IntPtr hwnd);
-    [PreserveSig] int get_FullName(out IntPtr fullName);
-    [PreserveSig] int get_Path(out IntPtr path);
-    [PreserveSig] int get_Visible(out short value);
-    [PreserveSig] int put_Visible(short value);
-    [PreserveSig] int get_StatusBar(out short value);
-    [PreserveSig] int put_StatusBar(short value);
-    [PreserveSig] int get_StatusText(out IntPtr statusText);
-    [PreserveSig] int put_StatusText(IntPtr statusText);
-    [PreserveSig] int get_ToolBar(out int value);
-    [PreserveSig] int put_ToolBar(int value);
-    [PreserveSig] int get_MenuBar(out short value);
-    [PreserveSig] int put_MenuBar(short value);
-    [PreserveSig] int get_FullScreen(out short value);
-    [PreserveSig] int put_FullScreen(short value);
 }
