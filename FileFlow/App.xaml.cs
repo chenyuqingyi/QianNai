@@ -17,6 +17,9 @@ public partial class App : Application
     private const string OpenPathPipe = "FileFlow.OpenPath.v1";
     private static Mutex? _instanceMutex;
 
+    // 托盘图标只由持有单实例锁的进程安装（多开实例不装，避免重复/死图标）
+    internal static bool TrayIconAllowed;
+
     // 关闭时立即让出「打开文件夹」接收权，避免旧进程清理期间吞掉新请求
     private static readonly List<NamedPipeServerStream> _openPathServers = new();
     private static readonly object _openPathServerLock = new();
@@ -26,14 +29,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // 极短命启动器：外壳只等它退出，真正的 GUI 进程由它拉起后立即返回
+        // 旧注册表命令的兼容兜底：启动器职责已迁移到独立的 FileFlow.Launcher.exe
+        //（隐藏窗 + IShellWindows 注册 + 短命消息泵，对应 Files.App.Launcher）。
         if (e.Args.Any(a => a.Equals("--open-folder-launch", StringComparison.OrdinalIgnoreCase)))
         {
             FolderLog($"launcher start args=[{string.Join(" ", e.Args)}]");
-            // 注册表命令只会带一个路径；不做磁盘探测，避免断网或慢盘拖住启动器
             string? spawnPath = e.Args.FirstOrDefault(a => !a.StartsWith("--"));
             if (!string.IsNullOrWhiteSpace(spawnPath)) SpawnFolderOpen(spawnPath);
-            Shutdown(0);
             return;
         }
 
@@ -55,6 +57,9 @@ public partial class App : Application
 
         bool firstInstance = TryBecomeServer();
         FolderLog($"start args=[{string.Join(" ", e.Args)}] openPath={openPath ?? "-"} folderLaunch={folderOpenLaunch} server={firstInstance}");
+
+        // 托盘图标只属于持有「打开文件夹」接收权的实例，多开实例不装（避免重复/死图标）
+        TrayIconAllowed = firstInstance;
 
         if (folderOpenLaunch && !firstInstance && openPath != null)
         {

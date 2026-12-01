@@ -227,7 +227,11 @@ public sealed class AppState
     public bool TakeoverDialogs { get; set; }
 
     /// <summary>把「打开文件夹」指向本程序（注册当前用户的 Folder / Directory 打开命令）。</summary>
+    /// <summary>是否接管「其他程序打开文件夹」。</summary>
     public bool FolderOpenHandler { get; set; }
+
+    /// <summary>关闭主窗口时最小化到托盘（进程常驻，打开目录秒开）。托盘右键可真正退出。</summary>
+    public bool CloseToTray { get; set; } = true;
 
     /// <summary>更新源：GitHub 仓库 owner/repo，或 latest.json 的完整 URL。空 = 不检查。</summary>
     public string UpdateSource { get; set; } = "";

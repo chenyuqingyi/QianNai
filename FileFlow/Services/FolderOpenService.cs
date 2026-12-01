@@ -28,12 +28,78 @@ public static class FolderOpenService
 
     private const string BackupKey = @"Software\FileFlow\FolderOpenBackup";
 
+    /// <summary>旧版 COM 委托的 CLSID（1.51.x 使用，1.52 起仅用于清理残留）。</summary>
+    internal const string DelegateClsid = "{6F0B2C1A-7D3E-4A55-9B2C-8E1F4D6A9C31}";
+
+    private const string DelegateClsidKey =
+        @"Software\Classes\CLSID\6F0B2C1A-7D3E-4A55-9B2C-8E1F4D6A9C31";
+
     /// <summary>当前是否由本程序接管文件夹打开。</summary>
     public static bool IsEnabled()
     {
         string? command = ReadDefault(FolderCommand);
         return command != null
-               && command.Contains("FileFlow.exe", StringComparison.OrdinalIgnoreCase);
+               && command.Contains("FileFlow", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 优先使用独立启动器 FileFlow.Launcher.exe（对应 Files.App.Launcher）；
+    /// 找不到时退回主程序命令行模式。
+    /// </summary>
+    private static string? ResolveLauncher(string exePath)
+    {
+        string dir = Path.GetDirectoryName(exePath) ?? "";
+        foreach (string candidate in new[]
+                 {
+                     Path.Combine(dir, "Launcher", "FileFlow.Launcher.exe"),
+                     Path.Combine(dir, "FileFlow.Launcher.exe"),
+                 })
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>已开启接管但注册表仍指向旧命令（COM 委托 / 主程序 launcher）时需要重写。</summary>
+    internal static bool NeedsRefresh()
+    {
+        if (!IsEnabled()) return false;
+        if (HasLegacyDelegate()) return true;
+
+        string command = ReadDefault(FolderCommand) ?? "";
+        return !command.Contains("FileFlow.Launcher.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>检测旧版 COM 委托注册是否仍在生效（启动时自动迁移为纯命令行接管）。</summary>
+    internal static bool HasLegacyDelegate()
+    {
+        return string.Equals(ReadValue(FolderCommand, "DelegateExecute"), DelegateClsid,
+                   StringComparison.OrdinalIgnoreCase)
+               || string.Equals(ReadValue(DirectoryCommand, "DelegateExecute"), DelegateClsid,
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 清除旧版 COM 委托的全部注册（CLSID / LocalServer32 / DelegateExecute）。
+    /// 纯命令行接管不依赖任何 COM 注册，这样 Explorer 在菜单构建与激活时
+    /// 不会对委托对象做跨进程同步调用，消除了 15~20 秒等待超时的来源。
+    /// </summary>
+    internal static void RemoveLegacyDelegate()
+    {
+        try { Registry.CurrentUser.DeleteSubKeyTree(DelegateClsidKey, false); } catch { }
+
+        foreach (string keyPath in new[]
+                 {
+                     FolderCommand, DirectoryCommand,
+                     FolderExploreCommand, FolderNewWindowCommand,
+                     FolderNewTabCommand, FolderNewProcessCommand,
+                 })
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(keyPath, true);
+            if (key?.GetValue("DelegateExecute") is string value
+                && string.Equals(value, DelegateClsid, StringComparison.OrdinalIgnoreCase))
+                key.DeleteValue("DelegateExecute", false);
+        }
     }
 
     /// <summary>当前文件夹打开命令（用于设置页显示实际接管目标）。</summary>
@@ -57,72 +123,56 @@ public static class FolderOpenService
                 if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
                     return "找不到程序路径，无法接管文件夹打开";
 
-                // 第一次开启时备份系统原值；重复开启不覆盖备份
-                using (var backup = Registry.CurrentUser.CreateSubKey(BackupKey))
-                {
-                    if (backup.GetValue("Folder") == null)
-                        backup.SetValue("Folder", ReadDefault(FolderCommand) ?? "");
-                    if (backup.GetValue("Directory") == null)
-                        backup.SetValue("Directory", ReadDefault(DirectoryCommand) ?? "");
-                    if (backup.GetValue("FolderDelegate") == null)
-                        backup.SetValue("FolderDelegate", ReadValue(FolderVerbKey, "DelegateExecute") ?? "");
-                    if (backup.GetValue("DirectoryDelegate") == null)
-                        backup.SetValue("DirectoryDelegate", ReadValue(DirectoryVerbKey, "DelegateExecute") ?? "");
-                    if (backup.GetValue("FolderVerb") == null)
-                        backup.SetValue("FolderVerb", ReadValue(FolderShellKey, null) ?? "");
+                using var backup = Registry.CurrentUser.CreateSubKey(BackupKey);
+                BackupOriginals(backup);
 
-                    BackupVerb(backup, "FolderExplore", FolderExploreVerbKey);
-                    BackupVerb(backup, "FolderNewWindow", FolderNewWindowVerbKey);
-                    BackupVerb(backup, "FolderNewTab", FolderNewTabVerbKey);
-                    BackupVerb(backup, "FolderNewProcess", FolderNewProcessVerbKey);
-                }
+                // 1.52.0：与 Files 完全一致的接管范围——只写 Folder\shell\open 与 explore
+                // 两个动词，空 DelegateExecute 覆盖 HKLM 的系统委托。
+                // 不写 Directory、opennewwindow/opennewtab/opennewprocess，
+                // 避免扩大 Explorer 菜单构建时的动词/处理器枚举面。
+                RemoveLegacyDelegate();
+                CleanupExtraRegistrations();
 
-                // --open-folder-launch 是极短命的启动器：拉起真正的 --open-folder 进程后立即退出，
-                // 避免调用方（如 Electron 的 shell.openPath）等待 GUI 进程导致约 10s 超时。
-                string command = $"\"{exePath}\" --open-folder-launch \"%1\"";
+                string? handler = ResolveLauncher(exePath);
+                string command = handler != null
+                    ? $"\"{handler}\" \"%1\""
+                    : $"\"{exePath}\" --open-folder-launch \"%1\"";
                 WriteDefault(FolderCommand, command);
-                WriteDefault(DirectoryCommand, command);
                 WriteDefault(FolderExploreCommand, command);
-                WriteDefault(FolderNewWindowCommand, command);
-                WriteDefault(FolderNewTabCommand, command);
-                WriteDefault(FolderNewProcessCommand, command);
 
-                // explore / opennewwindow 等的 DelegateExecute 在 command 子键上，
-                // 必须显式写空字符串才能遮住 HKLM 的 COM 委托（删除值无效）。
-                WriteValue(FolderCommand, "DelegateExecute", "");
-                WriteValue(DirectoryCommand, "DelegateExecute", "");
-                WriteValue(FolderExploreCommand, "DelegateExecute", "");
-                WriteValue(FolderNewWindowCommand, "DelegateExecute", "");
-                WriteValue(FolderNewTabCommand, "DelegateExecute", "");
-                WriteValue(FolderNewProcessCommand, "DelegateExecute", "");
-
-                // 系统这些动词都带 DelegateExecute（交给资源管理器），
-                // 必须用空值覆盖这个 COM 委托，命令才会生效。
-                WriteValue(FolderVerbKey, "DelegateExecute", "");
-                WriteValue(DirectoryVerbKey, "DelegateExecute", "");
-                WriteValue(FolderExploreVerbKey, "DelegateExecute", "");
-                WriteValue(FolderNewWindowVerbKey, "DelegateExecute", "");
-                WriteValue(FolderNewTabVerbKey, "DelegateExecute", "");
-                WriteValue(FolderNewProcessVerbKey, "DelegateExecute", "");
-                WriteDefault(FolderShellKey, "open");
+                // 动词键上不写 DelegateExecute；把历史残留恢复为原值
+                RestoreValue(FolderVerbKey, "DelegateExecute", backup.GetValue("FolderDelegate") as string);
+                RestoreValue(DirectoryVerbKey, "DelegateExecute", backup.GetValue("DirectoryDelegate") as string);
             }
             else
             {
+                RemoveLegacyDelegate();
+
                 using var backup = Registry.CurrentUser.OpenSubKey(BackupKey, true);
                 Restore(FolderCommand, backup?.GetValue("Folder") as string);
                 Restore(DirectoryCommand, backup?.GetValue("Directory") as string);
+
+                // 先恢复 command 子键上的 DelegateExecute，再按原值恢复命令
+                RestoreValue(FolderCommand, "DelegateExecute", backup?.GetValue("FolderCommandDelegate") as string);
+                RestoreValue(DirectoryCommand, "DelegateExecute", backup?.GetValue("DirectoryCommandDelegate") as string);
                 RestoreValue(FolderVerbKey, "DelegateExecute", backup?.GetValue("FolderDelegate") as string);
                 RestoreValue(DirectoryVerbKey, "DelegateExecute", backup?.GetValue("DirectoryDelegate") as string);
                 RestoreValue(FolderShellKey, null, backup?.GetValue("FolderVerb") as string);
+
                 RestoreVerb(backup, "FolderExplore", FolderExploreCommand, FolderExploreVerbKey);
                 RestoreVerb(backup, "FolderNewWindow", FolderNewWindowCommand, FolderNewWindowVerbKey);
                 RestoreVerb(backup, "FolderNewTab", FolderNewTabCommand, FolderNewTabVerbKey);
                 RestoreVerb(backup, "FolderNewProcess", FolderNewProcessCommand, FolderNewProcessVerbKey);
-                backup?.DeleteValue("Folder", false);
-                backup?.DeleteValue("Directory", false);
-                backup?.DeleteValue("FolderDelegate", false);
-                backup?.DeleteValue("DirectoryDelegate", false);
-                backup?.DeleteValue("FolderVerb", false);
+
+                if (backup != null)
+                {
+                    foreach (var name in new[]
+                             {
+                                 "Folder", "Directory", "FolderDelegate", "DirectoryDelegate",
+                                 "FolderCommandDelegate", "DirectoryCommandDelegate", "FolderVerb",
+                             })
+                        backup.DeleteValue(name, false);
+                }
             }
 
             return null;
@@ -131,6 +181,53 @@ public static class FolderOpenService
         {
             return "设置失败：" + ex.Message;
         }
+    }
+
+    /// <summary>第一次开启时备份系统原值；重复开启不覆盖备份。</summary>
+    private static void BackupOriginals(RegistryKey backup)
+    {
+        if (backup.GetValue("Folder") == null)
+            backup.SetValue("Folder", ReadDefault(FolderCommand) ?? "");
+        if (backup.GetValue("Directory") == null)
+            backup.SetValue("Directory", ReadDefault(DirectoryCommand) ?? "");
+        if (backup.GetValue("FolderDelegate") == null)
+            backup.SetValue("FolderDelegate", ReadValue(FolderVerbKey, "DelegateExecute") ?? "");
+        if (backup.GetValue("DirectoryDelegate") == null)
+            backup.SetValue("DirectoryDelegate", ReadValue(DirectoryVerbKey, "DelegateExecute") ?? "");
+        // 系统把 open 的委托放在 command 子键上，必须单独备份
+        if (backup.GetValue("FolderCommandDelegate") == null)
+            backup.SetValue("FolderCommandDelegate", ReadValue(FolderCommand, "DelegateExecute") ?? "");
+        if (backup.GetValue("DirectoryCommandDelegate") == null)
+            backup.SetValue("DirectoryCommandDelegate", ReadValue(DirectoryCommand, "DelegateExecute") ?? "");
+        if (backup.GetValue("FolderVerb") == null)
+            backup.SetValue("FolderVerb", ReadValue(FolderShellKey, null) ?? "");
+
+        BackupVerb(backup, "FolderExplore", FolderExploreVerbKey);
+        BackupVerb(backup, "FolderNewWindow", FolderNewWindowVerbKey);
+        BackupVerb(backup, "FolderNewTab", FolderNewTabVerbKey);
+        BackupVerb(backup, "FolderNewProcess", FolderNewProcessVerbKey);
+    }
+
+    /// <summary>
+    /// 1.52.0：把接管范围收敛到与 Files 一致（仅 Folder\shell\open 与 explore）。
+    /// 清除旧版写入的 Directory 与其它 Folder 动词，缩小 Shell 的菜单枚举面。
+    /// </summary>
+    private static void CleanupExtraRegistrations()
+    {
+        RemoveIfOurs(DirectoryCommand, DirectoryVerbKey);
+        RemoveIfOurs(FolderNewWindowCommand, FolderNewWindowVerbKey);
+        RemoveIfOurs(FolderNewTabCommand, FolderNewTabVerbKey);
+        RemoveIfOurs(FolderNewProcessCommand, FolderNewProcessVerbKey);
+    }
+
+    /// <summary>仅当该动词的命令指向本程序时才删除，不碰用户自己的关联。</summary>
+    private static void RemoveIfOurs(string commandKey, string verbKey)
+    {
+        string? command = ReadDefault(commandKey);
+        if (command == null || !command.Contains("FileFlow.exe", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try { Registry.CurrentUser.DeleteSubKeyTree(verbKey, false); } catch { }
     }
 
     /// <summary>备份一个文件夹动词的原始命令与 DelegateExecute（第一次开启时）。</summary>
@@ -183,6 +280,9 @@ public static class FolderOpenService
         using var key = Registry.CurrentUser.OpenSubKey(subKey, true);
         if (key == null) return;
 
+        // 旧版委托 CLSID 绝不还原：它正是右键菜单卡顿的来源
+        if (string.Equals(original, DelegateClsid, StringComparison.OrdinalIgnoreCase)) original = null;
+
         if (string.IsNullOrEmpty(original)) key.DeleteValue(name ?? "", false);
         else key.SetValue(name, original, RegistryValueKind.String);
     }
@@ -191,7 +291,13 @@ public static class FolderOpenService
     {
         using var key = Registry.CurrentUser.CreateSubKey(subKey);
         key.SetValue(null, value, RegistryValueKind.String);
-        key.DeleteValue("DelegateExecute", false);
+
+        // 关键（与 Files 一致）：写入「空 DelegateExecute」而不是删除它。
+        // HKLM\SOFTWARE\Classes\Folder\shell\open\command 自带系统委托
+        // {11dbb47c-a525-400b-9e80-a54615a090c0}；仅在 HKCU 删除该值不会覆盖
+        // HKLM 的值，Shell 仍走系统委托（打开资源管理器）。空字符串才能覆盖它，
+        // 让 Shell 执行我们写入的命令行。
+        key.SetValue("DelegateExecute", "", RegistryValueKind.String);
     }
 
     private static void Restore(string subKey, string? original)

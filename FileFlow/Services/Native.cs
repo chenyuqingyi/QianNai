@@ -245,6 +245,33 @@ internal static class Native
 
     private const uint CF_UNICODETEXT = 13;
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetClipboardOwner();
+
+    /// <summary>
+    /// 退出前调用：仅当本进程窗口仍拥有剪贴板时清空它。
+    /// 剪贴板 owner 是死窗口时，其他程序构建右键菜单（查询“粘贴”状态）
+    /// 会等待 ~15-20 秒的 RPC 超时，表现为全系统右键卡死。
+    /// 只动自己的所有权，不碰其他程序的剪贴板内容。
+    /// </summary>
+    public static void ClearClipboardIfOwner(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero || GetClipboardOwner() != hwnd) return;
+            for (int i = 0; i < 5; i++)
+            {
+                if (OpenClipboard(hwnd))
+                {
+                    try { EmptyClipboard(); } finally { CloseClipboard(); }
+                    return;
+                }
+                System.Threading.Thread.Sleep(20);
+            }
+        }
+        catch { /* 退出阶段尽力而为 */ }
+    }
+
     /// <summary>把纯文本写进系统剪贴板（CF_UNICODETEXT），同样走 Win32 短重试，返回 null 表示成功。</summary>
     public static string? SetClipboardText(IntPtr hwndOwner, string text)
     {

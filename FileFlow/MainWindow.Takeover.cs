@@ -29,19 +29,30 @@ public partial class MainWindow
     /// <summary>设置里开关调用：让其他程序「打开文件夹」时切到本程序。</summary>
     internal void ApplyFolderOpenHandler(bool on)
     {
-        string? error = FolderOpenService.Apply(on, Environment.ProcessPath ?? "");
-        if (error != null)
+        // 方案 B：接管不再写注册表，只启停资源管理器窗口监听；
+        // 同时把历史注册表接管还原为系统默认。
+        if (on)
         {
-            // 写入失败时不要留下「已开启」的配置，避免下次启动继续尝试
+            _ = Task.Run(() =>
+            {
+                if (FolderOpenService.IsEnabled()) FolderOpenService.Apply(false, "");
+            });
+            ExplorerWatchService.Start(Dispatcher, OpenPathFromShell);
+            _state.FolderOpenHandler = true;
+            StateStore.Save(_state);
+            ShowToast("已接管资源管理器：新开文件夹窗口将切换到本程序（窗口会短暂闪现）");
+        }
+        else
+        {
+            ExplorerWatchService.Stop();
+            _ = Task.Run(() =>
+            {
+                if (FolderOpenService.IsEnabled()) FolderOpenService.Apply(false, "");
+            });
             _state.FolderOpenHandler = false;
             StateStore.Save(_state);
-            ShowToast(error, true);
-            return;
+            ShowToast("已恢复系统默认的文件夹打开方式");
         }
-
-        _state.FolderOpenHandler = on;
-        StateStore.Save(_state);
-        ShowToast(on ? "已接管文件夹打开（其他程序打开文件夹会用本程序）" : "已恢复系统默认的文件夹打开方式");
     }
 
     /// <summary>其他程序「打开文件夹」时调用：切到该目录并激活主窗口。</summary>
@@ -72,6 +83,7 @@ public partial class MainWindow
                 return;
             }
 
+            if (!IsVisible) Show();   // 托盘常驻：转发到隐藏窗口时先恢复
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
 

@@ -473,7 +473,14 @@ public partial class SettingsWindow : Window
         // 系统接管
         TakeoverCheck.IsChecked = _state.TakeoverDialogs;
         FolderOpenCheck.IsChecked = _state.FolderOpenHandler;
+        CloseToTrayCheck.IsChecked = _state.CloseToTray;
         UpdateTakeoverStatus();
+    }
+
+    private void CloseToTrayCheck_Click(object sender, RoutedEventArgs e)
+    {
+        _state.CloseToTray = CloseToTrayCheck.IsChecked == true;
+        StateStore.Save(_state);
     }
 
     private void FolderOpenCheck_Click(object sender, RoutedEventArgs e)

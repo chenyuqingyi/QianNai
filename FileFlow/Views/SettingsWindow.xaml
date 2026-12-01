@@ -606,14 +606,16 @@
                                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="12,10">
                                 <StackPanel>
-                                    <CheckBox x:Name="FolderOpenCheck" Content="其他程序打开文件夹时使用千奈"
+                                    <CheckBox x:Name="FolderOpenCheck" Content="接管资源管理器（其他程序打开文件夹时切换到千奈）"
                                               Style="{StaticResource Check}" Click="FolderOpenCheck_Click" />
-                                    <TextBlock Text="其他软件打开文件夹时切到千奈；只影响文件夹，关闭即恢复系统默认。"
+                                    <TextBlock Text="不修改系统注册表：新开的资源管理器窗口会被千奈自动接手（该窗口短暂闪现约 0.3 秒后关闭）。此方式不会引起桌面右键卡顿；关闭即恢复系统默认。"
                                                FontSize="10.5" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
                                     <TextBlock x:Name="FolderOpenStatusText" FontSize="10.5"
                                                Margin="0,6,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextFaintBrush}" />
+                                    <CheckBox x:Name="CloseToTrayCheck" Content="关闭窗口时最小化到系统托盘（保持常驻，打开目录秒开；托盘右键可退出）"
+                                              Style="{StaticResource Check}" Margin="0,10,0,0" Click="CloseToTrayCheck_Click" />
                                 </StackPanel>
                             </Border>
 

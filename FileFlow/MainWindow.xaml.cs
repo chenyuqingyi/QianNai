@@ -82,6 +82,10 @@ public partial class MainWindow : Window
     // 更新安装前的程序退出：跳过「正在传输 / 外壳模式」的关闭确认
     internal bool ExitForUpdate;
 
+    // 托盘常驻：真退出标志（托盘菜单退出 / 系统关机）。false 时关闭窗口 = 隐藏到托盘。
+    private bool _realExit;
+    private WindowState _preTrayState = WindowState.Normal;
+
     // 启动耗时打点（仅 FF_PERF_LOG=1 时写入 %TEMP%\ff_perf.log）
     private static readonly System.Diagnostics.Stopwatch LaunchSw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -99,6 +103,9 @@ public partial class MainWindow : Window
         _state = StateStore.Load();
         _themeMode = _state.Theme;
         PerfLog("ctor: state");
+
+        // 方案 B：接管不再写注册表，无需迁移；历史残留统一在 OnLoaded 中还原。
+        PerfLog("ctor: folder-open");
 
         // 开机自启动项跟随当前 exe 自愈（设置里关闭则移除）。
         // 启动阶段保持普通优先级：WPF 初始化很吃 CPU，先不抢占桌面/资源管理器，
@@ -142,6 +149,10 @@ public partial class MainWindow : Window
         PerfLog("ctor: font");
         _mediaTimer.Tick += (_, _) => UpdateMediaPosition();
         PerfLog("ctor done");
+
+        // 系统关机 / 注销时走真退出，不缩托盘
+        if (Application.Current != null)
+            Application.Current.SessionEnding += (_, _) => _realExit = true;
     }
 
     /// <summary>启动时每天最多检查一次更新；失败静默，手动检查在 设置 → 关于 / 更新。</summary>
@@ -457,6 +468,11 @@ public partial class MainWindow : Window
         PlayLaunchAnimation();
         PerfLog("loaded begin");
 
+        // 托盘常驻：窗口句柄就绪后安装托盘图标（关闭=缩托盘，右键退出）。
+        // 仅持有单实例锁的进程安装，多开实例不装。
+        if (App.TrayIconAllowed)
+            TrayIcon.Install(this, ShowFromTray, ExitForReal);
+
         string fallback = _state.LastPath ?? "";
 
         // 命令行传入路径时优先（用于“在新窗口中打开”）
@@ -541,19 +557,16 @@ public partial class MainWindow : Window
             PerfLog("deferred takeover done");
         }));
 
-        // 文件夹打开接管：安装版按当前 exe 路径重写；开发构建不写系统接管。
-        // 关闭状态或开发构建下若发现注册表仍指向本程序，立即恢复系统默认，清掉历史残留。
-        if (_state.FolderOpenHandler && !FolderOpenService.IsDevelopmentBuild
-            && Environment.ProcessPath is { } exePath)
+        // 方案 B 资源管理器接管：不再写任何 Shell 注册表（消除右键菜单卡顿源头）。
+        // 开关语义变为「监听新 explorer 窗口 → 千奈接管打开 → 关闭该窗口」。
+        // 无论开关状态如何，都先把历史注册表接管还原为系统默认。
+        _ = Task.Run(() =>
         {
-            _ = Task.Run(() => FolderOpenService.Apply(true, exePath));
-        }
-        else
+            if (FolderOpenService.IsEnabled()) FolderOpenService.Apply(false, "");
+        });
+        if (_state.FolderOpenHandler)
         {
-            _ = Task.Run(() =>
-            {
-                if (FolderOpenService.IsEnabled()) FolderOpenService.Apply(false, "");
-            });
+            ExplorerWatchService.Start(Dispatcher, OpenPathFromShell);
         }
 
         // 启动时每天最多检查一次更新，不阻塞目录浏览
@@ -1346,6 +1359,18 @@ public partial class MainWindow : Window
         // 更新安装前的退出由用户确认过，不再被传输/外壳确认拦下
         if (ExitForUpdate) return;
 
+        // 托盘常驻：普通关闭 = 隐藏到托盘，进程继续接收「打开目录」（秒开）。
+        // 作为系统外壳运行时保持原确认逻辑（关闭意味着桌面消失）。
+        if (_state.CloseToTray && !_realExit && !ShellReplacementService.IsFileFlowShell())
+        {
+            e.Cancel = true;
+            _preTrayState = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
+            Hide();
+            App.FolderLog("main hidden to tray");
+            ShowToast("已最小化到托盘：点托盘图标恢复，托盘右键可退出");
+            return;
+        }
+
         if (ShellReplacementService.IsFileFlowShell())
         {
             bool exitShell = ConfirmWindow.Ask(this,
@@ -1361,19 +1386,50 @@ public partial class MainWindow : Window
                 "正在传输文件",
                 "退出会取消当前传输，已完成的文件会保留，正在写入的文件会被清理。确定退出吗？",
                 "", "退出");
-            if (!exit) { e.Cancel = true; return; }
+            if (!exit)
+            {
+                _realExit = false;   // 用户取消退出 → 回到托盘常驻
+                e.Cancel = true;
+                return;
+            }
         }
 
         // 确认退出后立即让出「打开文件夹」接收权和单实例锁：
         // 后续清理（私密空间临时文件、AList 等）期间，新请求由新进程直接接管。
         App.StopOpenPathServer();
+
+        // 同时让出剪贴板所有权：owner 是死窗口会卡住全系统右键菜单（RPC 超时）
+        try
+        {
+            var helper = new System.Windows.Interop.WindowInteropHelper(this);
+            Native.ClearClipboardIfOwner(helper.Handle);
+        }
+        catch { }
+
         App.FolderLog("main closing confirmed");
+    }
+
+    /// <summary>托盘「显示」：从托盘恢复主窗口。</summary>
+    internal void ShowFromTray()
+    {
+        if (!IsVisible) Show();
+        WindowState = _preTrayState;
+        Activate();
+    }
+
+    /// <summary>托盘「退出」：走完整的退出路径（含传输确认与清理）。</summary>
+    internal void ExitForReal()
+    {
+        _realExit = true;
+        Close();
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         var closeSw = System.Diagnostics.Stopwatch.StartNew();
         App.FolderLog("closed begin");
+        TrayIcon.Remove();
+        ExplorerWatchService.Stop();   // 停止资源管理器窗口监听
         SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
         SaveColumnWidths();
         DialogTakeover.Stop();   // 退出时把被隐藏的对话框恢复

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>FileFlow.Launcher</AssemblyName>
+    <RootNamespace>FileFlow.Launcher</RootNamespace>
+    <ApplicationIcon>..\FileFlow\assets\fileflow.ico</ApplicationIcon>
+    <Version>1.52.1</Version>
+    <Product>千奈资源管理喵</Product>
+    <AssemblyTitle>千奈资源管理喵 · 启动器</AssemblyTitle>
+  </PropertyGroup>
+
+</Project>
