@@ -146,9 +146,11 @@ internal static class ExplorerWatchService
         try
         {
             // 等待 explorer 完成首次导航（路径就绪）
+            string lastDiag = "";
             for (int waited = 0; waited < 1200; waited += 100)
             {
                 (string? path, bool resolved, string diag) = ReadWindowPath(hwnd);
+                lastDiag = diag;
                 if (!string.IsNullOrEmpty(path))
                 {
                     App.FolderLog("watch: takeover hwnd=0x" + hwndValue.ToString("X") + " path=" + path);
@@ -169,7 +171,7 @@ internal static class ExplorerWatchService
             }
             // 始终拿不到文件系统路径（shell 命名空间，如「此电脑」「回收站」）：放行。
             // 保留 _handled 标记：该窗口不再参与接管，避免轮询每 300ms 无限重试。
-            App.FolderLog("watch: no filesystem path, keep explorer hwnd=0x" + hwndValue.ToString("X"));
+            App.FolderLog("watch: no filesystem path, keep explorer hwnd=0x" + hwndValue.ToString("X") + " diag=" + lastDiag);
         }
         catch (Exception ex)
         {
