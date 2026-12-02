@@ -3412,44 +3412,45 @@ public partial class MainWindow : Window
     {
         _grouped = null;
         string mode = _state.GroupBy;
+
+        // 标记分组聚合（Fences 效果）：「不分组」模式下若该文件夹有标记组，
+        // 成员聚拢置顶（组头显示组名+色条），未标记的散文件排在最后。
+        // 注意此分支必须在「非分组模式提前 return」之前——none 会被那道闸拦下。
+        // 其他分组模式（type/date/custom）按用户显式选择显示，标记只着色不聚合。
+        if (mode == "none")
+        {
+            var marks0 = MarkGroupsFor(_cwd);
+            if (marks0.Count == 0 || _viewMode != "details" || _view.Count == 0) return;
+
+            foreach (var it in _view)
+            {
+                int rank = marks0.Count;   // 散文件排所有标记组之后
+                string key = "散文件";
+                for (int i = 0; i < marks0.Count; i++)
+                {
+                    if (marks0[i].Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        rank = i;
+                        key = marks0[i].Name;
+                        break;   // 只归首个包含它的组
+                    }
+                }
+                it.GroupKey = key;
+                it.GroupRank = rank;
+            }
+
+            _view = _view.OrderBy(i => i.GroupRank).ToList();
+            var mv = new ListCollectionView(_view);
+            mv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
+            _grouped = mv;
+            return;
+        }
+
         if (mode is not ("type" or "date" or "created" or "accessed" or "size" or "taken" or "rating"
             or "authors" or "tags" or "dimensions" or "duration" or "custom")) return;
         // 只有详细信息视图有组头；其它视图若强行分组只会打乱「文件夹优先」的顺序
         if (_viewMode != "details") return;
         if (_view.Count == 0) return;
-
-        // 标记分组聚合（Fences 效果）：「不分组」模式下若该文件夹有标记组，
-        // 成员聚拢置顶（组头显示组名+色条），未标记的散文件排在最后。
-        // 其他分组模式（type/date/custom）按用户显式选择显示，标记只着色不聚合。
-        if (mode == "none")
-        {
-            var marks = MarkGroupsFor(_cwd);
-            if (marks.Count > 0)
-            {
-                foreach (var it in _view)
-                {
-                    int rank = marks.Count;   // 散文件排所有标记组之后
-                    string key = "散文件";
-                    for (int i = 0; i < marks.Count; i++)
-                    {
-                        if (marks[i].Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
-                        {
-                            rank = i;
-                            key = marks[i].Name;
-                            break;   // 只归首个包含它的组
-                        }
-                    }
-                    it.GroupKey = key;
-                    it.GroupRank = rank;
-                }
-
-                _view = _view.OrderBy(i => i.GroupRank).ToList();
-                var mv = new ListCollectionView(_view);
-                mv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
-                _grouped = mv;
-                return;
-            }
-        }
 
         // 自定义分组：按当前文件夹的 CustomGroups 关键词规则映射（组间按 Sort，未分组排最后）
         if (mode == "custom")
