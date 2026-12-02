@@ -3418,6 +3418,39 @@ public partial class MainWindow : Window
         if (_viewMode != "details") return;
         if (_view.Count == 0) return;
 
+        // 标记分组聚合（Fences 效果）：「不分组」模式下若该文件夹有标记组，
+        // 成员聚拢置顶（组头显示组名+色条），未标记的散文件排在最后。
+        // 其他分组模式（type/date/custom）按用户显式选择显示，标记只着色不聚合。
+        if (mode == "none")
+        {
+            var marks = MarkGroupsFor(_cwd);
+            if (marks.Count > 0)
+            {
+                foreach (var it in _view)
+                {
+                    int rank = marks.Count;   // 散文件排所有标记组之后
+                    string key = "散文件";
+                    for (int i = 0; i < marks.Count; i++)
+                    {
+                        if (marks[i].Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
+                        {
+                            rank = i;
+                            key = marks[i].Name;
+                            break;   // 只归首个包含它的组
+                        }
+                    }
+                    it.GroupKey = key;
+                    it.GroupRank = rank;
+                }
+
+                _view = _view.OrderBy(i => i.GroupRank).ToList();
+                var mv = new ListCollectionView(_view);
+                mv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
+                _grouped = mv;
+                return;
+            }
+        }
+
         // 自定义分组：按当前文件夹的 CustomGroups 关键词规则映射（组间按 Sort，未分组排最后）
         if (mode == "custom")
         {
@@ -3565,11 +3598,21 @@ public partial class MainWindow : Window
         StateStore.Save(_state);
     }
 
-    /// <summary>组名 → 组头色条颜色（custom 分组的组头使用；未匹配返回中性色）。</summary>
+    /// <summary>组名 → 组头色条颜色（先查标记分组，再查关键词自定义分组；未匹配返回中性色）。</summary>
     internal SolidColorBrush GroupColorOf(string groupName)
     {
         try
         {
+            foreach (var g in MarkGroupsFor(_cwd))
+            {
+                if (string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase))
+                {
+                    var c = (Color)ColorConverter.ConvertFromString(g.Color);
+                    var b = new SolidColorBrush(c);
+                    b.Freeze();
+                    return b;
+                }
+            }
             foreach (var g in CustomGroupsFor(_cwd))
             {
                 if (string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase))
