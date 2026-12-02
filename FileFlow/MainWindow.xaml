@@ -33,6 +33,49 @@
         <!-- 自定义分组：组名 → 组头色条颜色（查当前文件夹的 CustomGroups） -->
         <converters:GroupColorConverter x:Key="GroupColorConv" />
 
+        <!-- 围栏式组容器（Fences 效果）：详细信息视图与列表视图共用。
+             整组成员被组色边框包住，顶部为组名标签条（组色底 + 组名 + 数量） -->
+        <GroupStyle x:Key="FenceGroupStyle">
+            <GroupStyle.ContainerStyle>
+                <Style TargetType="GroupItem">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="GroupItem">
+                                <Border x:Name="FenceBd"
+                                        BorderBrush="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                        BorderThickness="1.5"
+                                        CornerRadius="8"
+                                        Margin="2,4,2,8"
+                                        SnapsToDevicePixels="True">
+                                    <StackPanel>
+                                        <!-- 组名标签条 -->
+                                        <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                                CornerRadius="6,6,0,0" Padding="9,4,9,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#101418" />
+                                                <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
+                                                           FontSize="10.5" Margin="5,0,0,0"
+                                                           Foreground="#101418" Opacity="0.75" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ItemsPresenter Margin="3,3,3,3" />
+                                    </StackPanel>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </GroupStyle.ContainerStyle>
+            <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                    <!-- 标题条已由 ContainerStyle 提供；此 HeaderTemplate 置空避免重复 -->
+                    <Border Padding="0" Margin="0,0,0,0" Height="0" />
+                </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+        </GroupStyle>
+
         <!-- 大图标尺寸（Ctrl+滚轮 在 16/48/96/256 四档间切换） -->
         <sys:Double x:Key="TileWidth">120</sys:Double>
         <sys:Double x:Key="TileHeight">148</sys:Double>
@@ -1266,48 +1309,7 @@
                             </GridView>
                         </ListView.View>
                         <ListView.GroupStyle>
-                            <GroupStyle>
-                                <!-- 围栏式组容器（Fences 效果）：整组成员被组色边框包住，
-                                     顶部为组名标签条（组色底 + 组名 + 数量） -->
-                                <GroupStyle.ContainerStyle>
-                                    <Style TargetType="GroupItem">
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="GroupItem">
-                                                    <Border x:Name="FenceBd"
-                                                            BorderBrush="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                            BorderThickness="1.5"
-                                                            CornerRadius="8"
-                                                            Margin="2,4,2,8"
-                                                            SnapsToDevicePixels="True">
-                                                        <StackPanel>
-                                                            <!-- 组名标签条 -->
-                                                            <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                                    CornerRadius="6,6,0,0" Padding="9,4,9,4">
-                                                                <StackPanel Orientation="Horizontal">
-                                                                    <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                                                               FontWeight="SemiBold"
-                                                                               Foreground="#101418" />
-                                                                    <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
-                                                                               FontSize="10.5" Margin="5,0,0,0"
-                                                                               Foreground="#101418" Opacity="0.75" />
-                                                                </StackPanel>
-                                                            </Border>
-                                                            <ItemsPresenter Margin="3,3,3,3" />
-                                                        </StackPanel>
-                                                    </Border>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </GroupStyle.ContainerStyle>
-                                <GroupStyle.HeaderTemplate>
-                                    <DataTemplate>
-                                        <!-- 标题条已由 ContainerStyle 提供；此 HeaderTemplate 置空避免重复 -->
-                                        <Border Padding="0" Margin="0,0,0,0" Height="0" />
-                                    </DataTemplate>
-                                </GroupStyle.HeaderTemplate>
-                            </GroupStyle>
+                            <StaticResource ResourceKey="FenceGroupStyle" />
                         </ListView.GroupStyle>
                     </ListView>
 
@@ -1317,6 +1319,7 @@
                              ItemContainerStyle="{StaticResource IconCard}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                              MouseDoubleClick="List_MouseDoubleClick"
                              SelectionChanged="List_SelectionChanged"
                              PreviewKeyDown="List_PreviewKeyDown"
@@ -1329,7 +1332,11 @@
                              DragOver="List_DragOver"
                              Drop="List_Drop"
                              Padding="12,0,0,0"
-                             Margin="10,6,4,0" />
+                             Margin="10,6,4,0">
+                        <ListBox.GroupStyle>
+                            <StaticResource ResourceKey="FenceGroupStyle" />
+                        </ListBox.GroupStyle>
+                    </ListBox>
 
 
                     <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"

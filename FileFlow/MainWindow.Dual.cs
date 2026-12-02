@@ -225,6 +225,8 @@ public partial class MainWindow
         VirtualizingPanel.SetScrollUnit(_rightFileList, ScrollUnit.Pixel);
         VirtualizingPanel.SetIsVirtualizingWhenGrouping(_rightFileList, true);
         _rightFileList.View = BuildRightGridView();
+        // 围栏式组容器：右面板与左面板共用同一份 FenceGroupStyle 资源
+        _rightFileList.GroupStyle.Add((GroupStyle)FindResource("FenceGroupStyle"));
 
         _rightIconList = new ListBox
         {
@@ -237,6 +239,8 @@ public partial class MainWindow
             Margin = new Thickness(10, 6, 4, 0),
             AllowDrop = true,
         };
+        VirtualizingPanel.SetIsVirtualizingWhenGrouping(_rightIconList, true);
+        _rightIconList.GroupStyle.Add((GroupStyle)FindResource("FenceGroupStyle"));
         ScrollViewer.SetHorizontalScrollBarVisibility(_rightIconList, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(_rightIconList, ScrollBarVisibility.Auto);
 

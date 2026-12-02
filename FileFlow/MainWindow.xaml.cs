@@ -3413,26 +3413,26 @@ public partial class MainWindow : Window
         _grouped = null;
         string mode = _state.GroupBy;
 
-        // 标记分组聚合（Fences 效果）：不分组模式下若该文件夹有标记组，
-        // 成员聚拢置顶（组头显示组名+色条），未标记的散文件排在最后。
-        // 注意：GroupBy 默认是空串（等同不分组），所以条件必须含 ""——
-        // 此分支也必须在「非分组模式提前 return」闸之前。
-        // 其他分组模式（type/date/custom）按用户显式选择显示，标记只着色不聚合。
-        if (mode is "none" or "")
+        // 标记分组聚合（Fences 效果）：只要当前文件夹有标记组就聚合，优先于一切分组模式
+        // （圈组是用户在该文件夹的显式动作；type/date/custom 的全局选择不再覆盖它）。
+        // 详细信息与列表两种视图都聚合——用户实际使用列表视图，仅限 details 会让
+        // 聚合在用户的默认视图里静默失效（1.56.5 教训：冒烟日志缺席暴露的问题）。
+        // 历史教训：聚合分支曾被「非分组模式提前 return」闸拦住、GroupBy 空串默认值
+        // 不匹配 "none"、以及 ShowFolderGroupDialog 强制把全局模式改成 custom——三者
+        // 都会让聚合静默失效，故此分支必须放最前且不依赖 mode。
+        var marksTop = MarkGroupsFor(_cwd);
+        if (marksTop.Count > 0 && (_viewMode == "details" || _viewMode == "list") && _view.Count > 0)
         {
-            var marks0 = MarkGroupsFor(_cwd);
-            if (marks0.Count == 0 || _viewMode != "details" || _view.Count == 0) return;
-
             foreach (var it in _view)
             {
-                int rank = marks0.Count;   // 散文件排所有标记组之后
+                int rank = marksTop.Count;   // 散文件排所有标记组之后
                 string key = "散文件";
-                for (int i = 0; i < marks0.Count; i++)
+                for (int i = 0; i < marksTop.Count; i++)
                 {
-                    if (MarkHit(marks0[i], it))
+                    if (MarkHit(marksTop[i], it))
                     {
                         rank = i;
-                        key = marks0[i].Name;
+                        key = marksTop[i].Name;
                         break;   // 只归首个包含它的组
                     }
                 }
@@ -3444,6 +3444,7 @@ public partial class MainWindow : Window
             var mv = new ListCollectionView(_view);
             mv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
             _grouped = mv;
+            App.FolderLog("grouping: mark aggregation active, groups=" + marksTop.Count + " path=" + _cwd);
             return;
         }
 

@@ -404,7 +404,9 @@ public partial class MainWindow
         return sub;
     }
 
-    /// <summary>打开当前文件夹的「自定义分组」编辑对话框；保存后应用分组。</summary>
+    /// <summary>打开当前文件夹的「自定义分组」编辑对话框；保存后应用分组。
+    /// 注意：不再强制切换全局分组模式——建关键词组≠启用关键词分段（用户仍需在
+    /// 「分组依据」里显式选择，否则此前的强制切换会静默压掉标记聚合）。</summary>
     internal void ShowFolderGroupDialog()
     {
         if (_viewMode != "details")
@@ -415,12 +417,6 @@ public partial class MainWindow
         if (dlg.ShowDialog() == true && dlg.Result != null)
         {
             SaveCustomGroups(_cwd, dlg.Result);
-            if (_state.GroupBy != "custom")
-            {
-                _state.GroupBy = "custom";
-                RememberFolderView();
-                StateStore.Save(_state);
-            }
             Rebuild();
         }
     }
