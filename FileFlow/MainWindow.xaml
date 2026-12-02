@@ -33,6 +33,37 @@
         <!-- 自定义分组：组名 → 组头色条颜色（查当前文件夹的 CustomGroups） -->
         <converters:GroupColorConverter x:Key="GroupColorConv" />
 
+        <!-- 围栏组头按钮可见性：仅当前文件夹的标记分组显示（散文件/系统分组隐藏） -->
+        <converters:MarkGroupActionConverter x:Key="MarkGroupBtnConv" />
+
+        <!-- 围栏组头小按钮（上移/下移/组内排序/解除分组） -->
+        <Style x:Key="FenceBtn" TargetType="Button">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="17" />
+            <Setter Property="FontSize" Value="9.5" />
+            <Setter Property="Foreground" Value="#101418" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="0.55" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#26101418" />
+                    <Setter Property="Opacity" Value="1" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- 围栏式组容器（Fences 效果）：详细信息视图与列表视图共用。
              整组成员被组色边框包住，顶部为组名标签条（组色底 + 组名 + 数量） -->
         <GroupStyle x:Key="FenceGroupStyle">
@@ -48,17 +79,33 @@
                                         Margin="2,4,2,8"
                                         SnapsToDevicePixels="True">
                                     <StackPanel>
-                                        <!-- 组名标签条 -->
+                                        <!-- 组名标签条：左侧组名+数量，右侧组管理按钮（仅标记分组显示） -->
                                         <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                CornerRadius="6,6,0,0" Padding="9,4,9,4">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="#101418" />
-                                                <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
-                                                           FontSize="10.5" Margin="5,0,0,0"
-                                                           Foreground="#101418" Opacity="0.75" />
-                                            </StackPanel>
+                                                CornerRadius="6,6,0,0" Padding="8,3,4,3">
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="1,0,0,0">
+                                                    <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="#101418" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
+                                                               FontSize="10.5" Margin="5,0,0,0"
+                                                               Foreground="#101418" Opacity="0.75"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding Name, Converter={StaticResource MarkGroupBtnConv}}">
+                                                    <Button Content="▲" Style="{StaticResource FenceBtn}"
+                                                            Click="FenceGroupUp_Click" ToolTip="组上移" />
+                                                    <Button Content="▼" Style="{StaticResource FenceBtn}"
+                                                            Click="FenceGroupDown_Click" ToolTip="组下移" />
+                                                    <Button Content="⇅" Style="{StaticResource FenceBtn}"
+                                                            Click="FenceGroupSort_Click"
+                                                            ToolTip="组内排序：默认 → 名称 → 大小 → 修改日期" />
+                                                    <Button Content="✕" Style="{StaticResource FenceBtn}"
+                                                            Click="FenceGroupRemove_Click" ToolTip="解除分组" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Border>
                                         <ItemsPresenter Margin="3,3,3,3" />
                                     </StackPanel>

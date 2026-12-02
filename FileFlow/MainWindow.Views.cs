@@ -446,3 +446,18 @@ public sealed class GroupColorConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>围栏组头管理按钮可见性：组名属于当前文件夹的标记分组才显示（散文件/系统分组隐藏）。</summary>
+public sealed class MarkGroupActionConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        if (value is string name && Application.Current?.MainWindow is MainWindow mw
+            && mw.HasMarkGroupNamed(name))
+            return Visibility.Visible;
+        return Visibility.Collapsed;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        => throw new NotSupportedException();
+}

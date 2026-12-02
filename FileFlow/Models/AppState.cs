@@ -66,6 +66,8 @@ public sealed class FolderMarkGroup
     public string Color { get; set; } = "#F87454";
     /// <summary>成员（文件/文件夹名，相对本文件夹；跨会话持久化）。</summary>
     public List<string> Members { get; set; } = new();
+    /// <summary>组内排序：空=用户原有排序，name=名称，size=大小，modified=修改日期（组头 ⇅ 按钮循环切换）。</summary>
+    public string InnerSort { get; set; } = "";
 }
 
 /// <summary>用户保存的搜索（关键词 + 筛选条件 + 范围）。</summary>

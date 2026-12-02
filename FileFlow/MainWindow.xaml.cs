@@ -3423,24 +3423,40 @@ public partial class MainWindow : Window
         var marksTop = MarkGroupsFor(_cwd);
         if (marksTop.Count > 0 && (_viewMode == "details" || _viewMode == "list") && _view.Count > 0)
         {
+            // 按组分桶收集（一个成员只归首个包含它的组），组内按 InnerSort 排序，组间按 marksTop 列表顺序
+            // （组头 ▲▼ 按钮重排该列表并持久化）。
+            var buckets = new List<FileItem>[marksTop.Count];
+            for (int g = 0; g < marksTop.Count; g++) buckets[g] = new List<FileItem>();
+            var loose = new List<FileItem>();
             foreach (var it in _view)
             {
-                int rank = marksTop.Count;   // 散文件排所有标记组之后
-                string key = "散文件";
-                for (int i = 0; i < marksTop.Count; i++)
+                int hit = -1;
+                for (int g = 0; g < marksTop.Count; g++)
                 {
-                    if (MarkHit(marksTop[i], it))
-                    {
-                        rank = i;
-                        key = marksTop[i].Name;
-                        break;   // 只归首个包含它的组
-                    }
+                    if (MarkHit(marksTop[g], it)) { hit = g; break; }
                 }
-                it.GroupKey = key;
-                it.GroupRank = rank;
+                if (hit >= 0)
+                {
+                    it.GroupKey = marksTop[hit].Name;
+                    it.GroupRank = hit;
+                    buckets[hit].Add(it);
+                }
+                else
+                {
+                    it.GroupKey = "散文件";
+                    it.GroupRank = marksTop.Count;   // 散文件排所有标记组之后
+                    loose.Add(it);
+                }
             }
 
-            _view = _view.OrderBy(i => i.GroupRank).ToList();
+            _view = new List<FileItem>(_view.Count);
+            for (int g = 0; g < marksTop.Count; g++)
+            {
+                SortFenceBucket(buckets[g], marksTop[g].InnerSort);
+                _view.AddRange(buckets[g]);
+            }
+            _view.AddRange(loose);
+
             var mv = new ListCollectionView(_view);
             mv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
             _grouped = mv;
@@ -3704,6 +3720,86 @@ public partial class MainWindow : Window
                 }
             }
         }
+    }
+
+    /// <summary>围栏组内排序：空=保持用户原有排序（Arrange 结果），name=名称，size=大小，modified=修改日期。</summary>
+    private static void SortFenceBucket(List<FileItem> list, string inner)
+    {
+        switch (inner)
+        {
+            case "name":
+                list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+                break;
+            case "size":
+                list.Sort((a, b) => a.Size.CompareTo(b.Size));
+                break;
+            case "modified":
+                list.Sort((a, b) => a.Modified.CompareTo(b.Modified));
+                break;
+        }
+    }
+
+    /// <summary>围栏标签条按钮的可见性判断：组名属于当前文件夹的标记分组才显示（散文件/系统分组隐藏）。</summary>
+    internal bool HasMarkGroupNamed(string name)
+        => MarkGroupsFor(_cwd).Any(g => string.Equals(g.Name, name, StringComparison.Ordinal));
+
+    /// <summary>从围栏按钮取所在组的名字（按钮 DataContext 继承 GroupItem 的 CollectionViewGroup）。</summary>
+    private string? FenceGroupNameFromSender(object sender)
+        => (sender as FrameworkElement)?.DataContext is System.Windows.Data.CollectionViewGroup cvg
+            ? cvg.Name as string
+            : null;
+
+    // ---- 围栏组头按钮：组间排序 / 组内排序 / 解除分组 ----
+
+    private void FenceGroupUp_Click(object sender, RoutedEventArgs e) => MoveFenceGroup(sender, -1);
+
+    private void FenceGroupDown_Click(object sender, RoutedEventArgs e) => MoveFenceGroup(sender, 1);
+
+    private void MoveFenceGroup(object sender, int delta)
+    {
+        string? name = FenceGroupNameFromSender(sender);
+        if (string.IsNullOrEmpty(name)) return;
+        var marks = MarkGroupsFor(_cwd);
+        int idx = marks.FindIndex(g => g.Name == name);
+        int to = idx + delta;
+        if (idx < 0 || to < 0 || to >= marks.Count) return;
+        (marks[idx], marks[to]) = (marks[to], marks[idx]);
+        SaveMarkGroups(_cwd, marks);
+        Rebuild();
+    }
+
+    private void FenceGroupSort_Click(object sender, RoutedEventArgs e)
+    {
+        string? name = FenceGroupNameFromSender(sender);
+        if (string.IsNullOrEmpty(name)) return;
+        var marks = MarkGroupsFor(_cwd);
+        var g = marks.FirstOrDefault(x => x.Name == name);
+        if (g == null) return;
+        g.InnerSort = g.InnerSort switch
+        {
+            "" => "name",
+            "name" => "size",
+            "size" => "modified",
+            _ => "",
+        };
+        SaveMarkGroups(_cwd, marks);
+        Rebuild();
+        ShowToast("组内排序：" + g.InnerSort switch
+        {
+            "name" => "名称", "size" => "大小", "modified" => "修改日期", _ => "默认（用户排序）",
+        });
+    }
+
+    private void FenceGroupRemove_Click(object sender, RoutedEventArgs e)
+    {
+        string? name = FenceGroupNameFromSender(sender);
+        if (string.IsNullOrEmpty(name)) return;
+        var marks = MarkGroupsFor(_cwd);
+        if (!marks.Any(x => x.Name == name)) return;
+        marks.RemoveAll(x => x.Name == name);
+        SaveMarkGroups(_cwd, marks);
+        Rebuild();
+        ShowToast($"已解除分组「{name}」，成员回到散文件");
     }
 
     /// <summary>打开「新建标记分组」对话框：命名 + 选色，返回组（取消返回 null）。</summary>
