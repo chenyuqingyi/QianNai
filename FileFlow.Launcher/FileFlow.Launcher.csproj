@@ -2,9 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <TargetFramework>net48</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>FileFlow.Launcher</AssemblyName>
     <RootNamespace>FileFlow.Launcher</RootNamespace>
@@ -12,6 +12,9 @@
     <Version>1.52.1</Version>
     <Product>千奈资源管理喵</Product>
     <AssemblyTitle>千奈资源管理喵 · 启动器</AssemblyTitle>
+    <!-- COM 跨进程封送：.NET Framework 的 CCW 久经考验（.NET 8 CCW 的 punk
+         跨进程封送给本地服务器会触发 AV），launcher 为短命小进程，Framework 更稳 -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
   </PropertyGroup>
 
 </Project>

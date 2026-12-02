@@ -242,9 +242,9 @@ internal static class ExplorerWatchService
             if (shellWindows == null) return (null, false, "no ShellWindows");
 
             int countHr = shellWindows.get_Count(out int count);
-            if (countHr != 0)
+            if (countHr < 0)   // FAILED 语义：S_FALSE 等成功码放行
             {
-                App.FolderLog("watch: get_Count hr=0x" + countHr.ToString("X8"));
+                App.FolderLog("watch: get_Count FAILED hr=0x" + countHr.ToString("X8"));
                 return (null, false, "get_Count hr=0x" + countHr.ToString("X8"));
             }
 
@@ -419,19 +419,19 @@ internal interface IShellWindows
     [PreserveSig] int Invoke(int dispIdMember, ref Guid riid, uint lcid, ushort wFlags,
         IntPtr pDispParams, IntPtr pVarResult, IntPtr pExcepInfo, IntPtr puArgErr);
 
-    // IShellWindows 方法槽位必须与 exdisp.h 严格一致（get_Count 在最前）：
-    // get_Count, Item, _NewEnum, FindWindowSW, Register, RegisterPending,
-    // Revoke, OnNavigate, OnActivated, OnCreated, ...
-    // 参照 Files.App.Launcher（files-community/Files）使用的 SDK 头文件顺序。
+    // IShellWindows 方法槽位必须与 exdisp.h 真实 vtable 一致（Wine exdisp.idl 核对）：
+    // get_Count → Item → _NewEnum → Register → RegisterPending → Revoke →
+    // OnNavigate → OnActivated → FindWindowSW → OnCreated → ProcessAttachDetach。
+    // 注意 FindWindowSW 在 OnActivated 之后（1.53.1 曾误排其位置导致 launcher 崩溃）。
     [PreserveSig] int get_Count(out int pCount);
     [PreserveSig] int Item(ref VARIANT index, out IntPtr ppid);
     [PreserveSig] int _NewEnum(out IntPtr ppunk);
-    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
-        int swfwOptions, out IntPtr ppdispOut);
-    [PreserveSig] int Register(IntPtr punk, int hwnd, int swClass, out int plCookie);
+    [PreserveSig] int Register(IntPtr punk, long hwnd, int swClass, out int plCookie);
     [PreserveSig] int RegisterPending(int lThreadId, IntPtr pvarloc, IntPtr pvarlocRoot, int swClass, out int plCookie);
     [PreserveSig] int Revoke(int lCookie);
     [PreserveSig] int OnNavigate(int lCookie, IntPtr pvarloc);
-    [PreserveSig] int OnActivated(int lCookie, bool fActive);
+    [PreserveSig] int OnActivated(short fCookie, short fActive);
+    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
+        int swfwOptions, out IntPtr ppdispOut);
     [PreserveSig] int OnCreated(int lCookie, IntPtr punk);
 }

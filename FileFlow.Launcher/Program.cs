@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 namespace FileFlow.Launcher;
 
@@ -29,6 +30,9 @@ internal static class Program
 
     private static WndProcDelegate? _wndProc;
 
+    [DllImport("user32.dll")]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -36,6 +40,19 @@ internal static class Program
         if (path == null) return 0;
 
         Log("launcher start args=[" + string.Join(" ", args) + "]");
+
+        // 千奈已卸载时自愈（与 Files 的 FilesLauncher 一致）：提示用户并恢复系统默认，
+        // 避免注册表指向不存在的启动器后 Shell 反复探测产生卡顿残留。
+        string mainExe = ResolveMainExe();
+        if (mainExe == null)
+        {
+            Log("launcher: main exe missing, restoring shell default");
+            RestoreShellDefault();
+            MessageBoxW(IntPtr.Zero, "千奈资源管理喵已卸载，已恢复系统默认的文件夹打开方式。",
+                "千奈资源管理喵", 0);
+            RunFileExplorer(path);
+            return 0;
+        }
 
         bool forwarded = TryForward(path);
         Log(forwarded ? "launcher forwarded to running instance" : "launcher forward failed, will start GUI");
@@ -48,9 +65,20 @@ internal static class Program
             return 0;
         }
 
-        // 注册伪 shell 浏览器窗口（Files OpenInFolder 机制的移植）
-        ShellWindowRegistrar.Register(hwnd, path);
-        Log("launcher hidden window ready");
+        // 注册伪 shell 浏览器窗口（Files OpenInFolder 机制的移植）。
+        // ⚠ 默认关闭：伪窗口的 IDispatch 被 SHOpenFolderAndSelectItems 命中后，
+        //   Shell 对 .NET CCW 代理的操作会让调用方进程 AV（C++ 实现无此问题）。
+        //   设 FF_PSEUDO_REGISTER=1 可启用实验。
+        if (string.Equals(Environment.GetEnvironmentVariable("FF_PSEUDO_REGISTER"), "1",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            ShellWindowRegistrar.Register(hwnd, path);
+            Log("launcher hidden window ready (pseudo-register ON)");
+        }
+        else
+        {
+            Log("launcher hidden window ready (pseudo-register off)");
+        }
 
         SetTimer(hwnd, new IntPtr(ID_LAUNCH), 500, IntPtr.Zero);
         SetTimer(hwnd, new IntPtr(ID_EXIT), 12000, IntPtr.Zero);
@@ -81,8 +109,72 @@ internal static class Program
         }
 
         ShellWindowRegistrar.Revoke();
+
+        // 「打开文件所在位置」的选中项：Shell 经 IShellView::SelectItem 投递到伪窗口，
+        // 打开其所在文件夹（选中态由主程序后续版本处理）
+        string item = ShellWindowRegistrar.GetResult();
+        if (!string.IsNullOrEmpty(item) && !forwarded)
+        {
+            Log("launcher: forwarding selected item " + item);
+            SpawnMain(item);
+        }
+
         Log("launcher exit");
         return 0;
+    }
+
+    /// <summary>定位主程序 exe；不存在返回 null（视为已卸载）。</summary>
+    private static string? ResolveMainExe()
+    {
+        foreach (string candidate in new[]
+                 {
+                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "FileFlow.exe")),
+                     Path.Combine(AppContext.BaseDirectory, "FileFlow.exe"),
+                 })
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /// <summary>删除 HKCU 的文件夹打开接管（回落系统默认），独立于主程序运行。</summary>
+    private static void RestoreShellDefault()
+    {
+        try
+        {
+            foreach (string key in new[]
+                     {
+                         @"Software\Classes\Folder\shell\open",
+                         @"Software\Classes\Folder\shell\explore",
+                         @"Software\Classes\Directory\shell\open",
+                         @"Software\Classes\Directory\shell\explore",
+                     })
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(key, false); Log("restore: deleted " + key); }
+                catch (Exception ex) { Log("restore: " + key + " " + ex.Message); }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("restore: exception " + ex.Message);
+        }
+    }
+
+    private static void RunFileExplorer(string path)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("explorer.exe")
+            {
+                UseShellExecute = true,
+                Arguments = "\"" + path + "\"",
+            };
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            Log("restore: explorer start failed " + ex.Message);
+        }
     }
 
     /// <summary>取第一个非选项参数作为文件夹路径（兼容 --open-folder-launch 旧格式）。</summary>
@@ -129,9 +221,8 @@ internal static class Program
             {
                 UseShellExecute = false,
                 WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+                Arguments = "--open-folder \"" + path + "\"",
             };
-            psi.ArgumentList.Add("--open-folder");
-            psi.ArgumentList.Add(path);
             Process.Start(psi);
             Log("launcher started GUI " + exe);
         }
@@ -185,7 +276,7 @@ internal static class Program
             var info = new FileInfo(path);
             if (info.Exists && info.Length > 256 * 1024) info.Delete();
             File.AppendAllText(path,
-                $"{DateTime.Now:HH:mm:ss.fff} [{Environment.ProcessId}] {message}\r\n");
+                $"{DateTime.Now:HH:mm:ss.fff} [{GetCurrentProcessId()}] {message}\r\n");
         }
         catch { }
     }
@@ -253,4 +344,7 @@ internal static class Program
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? lpModuleName);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentProcessId();
 }

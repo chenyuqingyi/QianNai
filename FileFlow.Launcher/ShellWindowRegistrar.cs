@@ -4,10 +4,14 @@ using System.Runtime.InteropServices;
 namespace FileFlow.Launcher;
 
 /// <summary>
-/// 移植 Files 项目的 OpenInFolder：把启动器的隐藏窗口伪注册为
-/// IShellWindows 的浏览器窗口，让「打开文件所在位置」背后的
-/// SHOpenFolderAndSelectItems 能立即探测到目标并完成，而不是等待超时
-/// （超时后的残留状态会导致后续桌面图标右键菜单卡 15~20 秒）。
+/// 移植 Files 项目的 OpenInFolder（files-community/Files，MIT License）：
+/// 把启动器的隐藏窗口伪注册为 IShellWindows 的浏览器窗口
+/// （RegisterPending → Register → OnNavigate），让「打开文件所在位置」背后的
+/// SHOpenFolderAndSelectItems 能立即探测到目标并投递选中项，而不是等待超时。
+///
+/// 槽位顺序与 exdisp.h 严格一致（get_Count 必须在最前）：
+/// 1.52.1 曾把 get_Count 声明在末尾，导致 RegisterPending/Register/OnNavigate
+/// 全部落到错误方法上，"hr=0 成功"实为假象——伪注册从未真正生效。
 /// </summary>
 internal static class ShellWindowRegistrar
 {
@@ -47,32 +51,48 @@ internal static class ShellWindowRegistrar
                 return false;
             }
 
-            _shim = new ShellWindowShim(hwnd, folderPath);
+            _shim = new ShellWindowShim(hwnd, folderPath, _pidl);
             Type? clsidType = Type.GetTypeFromCLSID(ShellWindowsClsid, true);
             _shellWindows = (IShellWindows)Activator.CreateInstance(clsidType!)!;
 
-            hr = _shellWindows.RegisterPending((int)GetCurrentThreadId(), _pidlVariant, _emptyVariant,
-                SWC_BROWSER, out _pendingCookie);
-            Program.Log("shim: RegisterPending hr=0x" + hr.ToString("X8") + " cookie=" + _pendingCookie);
-            if (hr != 0) return false;
+            // 槽位自证：get_Count 应返回合理的窗口集合数
+            int cntHr = _shellWindows.get_Count(out int swCount);
+            Program.Log("shim: get_Count hr=0x" + cntHr.ToString("X8") + " count=" + swCount);
 
+            Program.Log("shim: step1 creating dispatch");
+            // punk 传 IDispatch 接口指针（与 Files 的 static_cast<IDispatch*>(this) 一致）
             IntPtr dispatch = Marshal.GetComInterfaceForObject(_shim, typeof(IDispatchNative));
-            hr = _shellWindows.Register(dispatch, (int)hwnd, SWC_BROWSER, out _windowCookie);
-            Program.Log("shim: Register hr=0x" + hr.ToString("X8") + " cookie=" + _windowCookie);
-            if (hr != 0)
+            Program.Log("shim: step2 dispatch ok");
+            try
             {
-                // 兜底：Register 失败时用 pending cookie 通知导航，
-                // 让正在探测的 SHOpenFolderAndSelectItems 认为目标窗口已就绪。
-                int hr2 = _shellWindows.OnNavigate(_pendingCookie, _pidlVariant);
-                Program.Log("shim: OnNavigate(pending) hr=0x" + hr2.ToString("X8"));
-                _registered = hr2 == 0;
+                // 与 Files 的 NotifyShellOfNavigation 顺序一致：
+                // RegisterPending → Register → OnNavigate
+                hr = _shellWindows.RegisterPending((int)GetCurrentThreadId(), _pidlVariant, _emptyVariant,
+                    SWC_BROWSER, out _pendingCookie);
+                // HRESULT 判断用 FAILED()（<0）：S_FALSE(1) 是合法返回，照 Files 的 RETURN_IF_FAILED 放行
+                Program.Log("shim: RegisterPending hr=0x" + hr.ToString("X8") + " cookie=" + _pendingCookie);
+                if (hr < 0) return false;
+
+                hr = _shellWindows.Register(dispatch, (long)hwnd, SWC_BROWSER, out _windowCookie);
+                Program.Log("shim: Register hr=0x" + hr.ToString("X8") + " cookie=" + _windowCookie);
+                if (hr < 0)
+                {
+                    // 兜底：Register 失败时用 pending cookie 通知导航
+                    int hr2 = _shellWindows.OnNavigate(_pendingCookie, _pidlVariant);
+                    Program.Log("shim: OnNavigate(pending) hr=0x" + hr2.ToString("X8"));
+                    _registered = hr2 >= 0;
+                    return _registered;
+                }
+
+                hr = _shellWindows.OnNavigate(_windowCookie, _pidlVariant);
+                Program.Log("shim: OnNavigate hr=0x" + hr.ToString("X8"));
+                _registered = hr >= 0;
                 return _registered;
             }
-
-            hr = _shellWindows.OnNavigate(_windowCookie, _pidlVariant);
-            Program.Log("shim: OnNavigate hr=0x" + hr.ToString("X8"));
-            _registered = hr == 0;
-            return _registered;
+            finally
+            {
+                Marshal.Release(dispatch);
+            }
         }
         catch (Exception ex)
         {
@@ -104,6 +124,9 @@ internal static class ShellWindowRegistrar
             if (_pidl != IntPtr.Zero) { CoTaskMemFree(_pidl); _pidl = IntPtr.Zero; }
         }
     }
+
+    /// <summary>「打开文件所在位置」场景下用户选中的项目路径（未选中为空）。</summary>
+    internal static string GetResult() => _shim?.GetResult() ?? "";
 
     private static void ZeroMemory(IntPtr p, int size)
     {
@@ -141,6 +164,15 @@ public interface IDispatchNative
         IntPtr pDispParams, IntPtr pVarResult, IntPtr pExcepInfo, IntPtr puArgErr);
 }
 
+/// <summary>
+/// IShellWindows：方法槽位必须与 exdisp.h 真实 vtable 一致（已用 Wine exdisp.idl 精确核对）：
+/// get_Count → Item → _NewEnum → Register → RegisterPending → Revoke → OnNavigate →
+/// OnActivated → FindWindowSW → OnCreated → ProcessAttachDetach。
+/// 注意 FindWindowSW 在 OnActivated 之后、Register 在 FindWindowSW 之前——
+/// 1.52.1 与初版 1.53.1 曾把 FindWindowSW 误排在 Register 前面，导致
+/// RegisterPending 实际调到 Revoke（返回 S_FALSE + cookie=0）、Register 实际调到
+/// RegisterPending（hwnd 被当 VARIANT* 解引用 → AccessViolation）。
+/// </summary>
 [ComVisible(true), ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IShellWindows
 {
@@ -150,16 +182,34 @@ public interface IShellWindows
     [PreserveSig] int Invoke(int dispIdMember, ref Guid riid, uint lcid, ushort wFlags,
         IntPtr pDispParams, IntPtr pVarResult, IntPtr pExcepInfo, IntPtr puArgErr);
 
-    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
-        int swfwOptions, out IntPtr ppdispOut);
-    [PreserveSig] int Item(IntPtr index, out IntPtr ppid);
+    [PreserveSig] int get_Count(out int pCount);
+    [PreserveSig] int Item(ref VARIANT index, out IntPtr ppid);
     [PreserveSig] int _NewEnum(out IntPtr ppunk);
-    [PreserveSig] int Register(IntPtr punk, int hwnd, int swClass, out int plCookie);
+    [PreserveSig] int Register(IntPtr punk, long hwnd, int swClass, out int plCookie);
     [PreserveSig] int RegisterPending(int lThreadId, IntPtr pvarloc, IntPtr pvarlocRoot, int swClass, out int plCookie);
     [PreserveSig] int Revoke(int lCookie);
     [PreserveSig] int OnNavigate(int lCookie, IntPtr pvarloc);
-    [PreserveSig] int OnActivated(int lCookie, bool fActive);
-    [PreserveSig] int get_Count(out int pCount);
+    [PreserveSig] int OnActivated(short lCookie, short fActive);
+    [PreserveSig] int FindWindowSW(IntPtr pvarLoc, IntPtr pvarLocRoot, int swClass, out int phwnd,
+        int swfwOptions, out IntPtr ppdispOut);
+    [PreserveSig] int OnCreated(int lCookie, IntPtr punk);
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct VARIANT
+{
+    public ushort vt;
+    public ushort wReserved1;
+    public ushort wReserved2;
+    public ushort wReserved3;
+    public int lVal;
+    public int lValHigh;
+
+    public static VARIANT FromInt32(int value) => new()
+    {
+        vt = 3 /* VT_I4 */,
+        lVal = value,
+    };
 }
 
 [ComVisible(true), ComImport, Guid("EAB22AC1-30C1-11CF-A7EB-0000C05BAE0B"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
@@ -247,21 +297,34 @@ public interface IShellViewNative : IOleWindowNative
 }
 
 /// <summary>
-/// 伪 shell 浏览器窗口：只实现 SHOpenFolderAndSelectItems 探测所需的最小行为，
+/// 伪 shell 浏览器窗口（对照 Files 的 OpenInFolder）：实现
+/// IUnknown / IDispatch / IWebBrowserApp / IServiceProvider / IOleWindow / IShellView
+/// 的最小行为；「打开文件所在位置」的选中项经 IShellView::SelectItem 投递，
 /// 其余一律 E_NOTIMPL。
 /// </summary>
 [ComVisible(true)]
 [ClassInterface(ClassInterfaceType.None)]
 public sealed class ShellWindowShim : IWebBrowserApp, IServiceProviderNative, IShellViewNative
 {
+    private const uint WM_CLOSE = 0x0010;
+    private const uint SVSI_SELECT = 0x1;
+    private const uint SVSI_FOCUSED = 0x2;
+    private const uint SVSI_ENSUREVISIBLE = 0x10;
+    private const uint SVSI_EDIT = 0x20;
+
     private readonly IntPtr _hwnd;
     private readonly string _folderPath;
+    private readonly IntPtr _folderPidl;
+    private string _selectedItem = "";
 
-    internal ShellWindowShim(IntPtr hwnd, string folderPath)
+    internal ShellWindowShim(IntPtr hwnd, string folderPath, IntPtr folderPidl)
     {
         _hwnd = hwnd;
         _folderPath = folderPath;
+        _folderPidl = folderPidl;
     }
+
+    internal string GetResult() => _selectedItem;
 
     // —— IDispatch ——
     public int GetTypeInfoCount(out uint pctinfo) { pctinfo = 0; return 0; }
@@ -283,8 +346,8 @@ public sealed class ShellWindowShim : IWebBrowserApp, IServiceProviderNative, IS
     public int get_Parent(out IntPtr ppDisp) { ppDisp = IntPtr.Zero; return ENotImpl; }
     public int get_Container(out IntPtr ppDisp) { ppDisp = IntPtr.Zero; return ENotImpl; }
     public int get_Document(out IntPtr ppDisp) { ppDisp = IntPtr.Zero; return ENotImpl; }
-    public int get_TopLevelContainer(out short pBool) { pBool = 0; return 0; }
-    public int get_Type(out IntPtr type) { type = IntPtr.Zero; return ENotImpl; }
+    public int get_TopLevelContainer(out short pBool) { pBool = 1; return 0; }
+    public int get_Type(out IntPtr type) { type = Marshal.StringToBSTR("千奈资源管理喵"); return 0; }
     public int get_Left(out int value) { value = 0; return 0; }
     public int put_Left(int value) => 0;
     public int get_Top(out int value) { value = 0; return 0; }
@@ -298,10 +361,15 @@ public sealed class ShellWindowShim : IWebBrowserApp, IServiceProviderNative, IS
     public int get_Busy(out short pBool) { pBool = 0; return 0; }
 
     // —— IWebBrowserApp ——
-    public int Quit() => ENotImpl;
+    public int Quit()
+    {
+        // Shell 请求关闭伪窗口（与 Files 的 OpenInFolder::Quit 一致）
+        PostMessageW(_hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        return 0;
+    }
     public int ClientToWindow(ref int width, ref int height) => 0;
     public int PutProperty(IntPtr property, IntPtr value) => ENotImpl;
-    public int GetProperty(IntPtr property, IntPtr value) => ENotImpl;
+    public int GetProperty(IntPtr property, IntPtr value) { value = IntPtr.Zero; return ENotImpl; }
     public int get_Name(out IntPtr name) { name = Marshal.StringToBSTR("千奈资源管理喵"); return 0; }
     public int get_HWND(out IntPtr hwnd) { hwnd = _hwnd; return 0; }
     public int get_FullName(out IntPtr fullName) { fullName = IntPtr.Zero; return ENotImpl; }
@@ -319,32 +387,116 @@ public sealed class ShellWindowShim : IWebBrowserApp, IServiceProviderNative, IS
     public int get_FullScreen(out short value) { value = 0; return 0; }
     public int put_FullScreen(short value) => 0;
 
-    // —— IServiceProvider ——
+    // —— IServiceProvider（照 Files 的 OpenInFolder::QueryService：转发为 QueryInterface）——
     public int QueryService(ref Guid guidService, ref Guid riid, out IntPtr ppvObject)
     {
-        ppvObject = Marshal.GetComInterfaceForObject(this, typeof(IShellViewNative));
-        return ppvObject != IntPtr.Zero ? 0 : unchecked((int)0x80004002);
+        IntPtr unk = Marshal.GetIUnknownForObject(this);
+        try
+        {
+            return Marshal.QueryInterface(unk, ref riid, out ppvObject);
+        }
+        finally
+        {
+            Marshal.Release(unk);
+        }
     }
 
     // —— IOleWindow ——
-    public int GetWindow(out IntPtr phwnd) { phwnd = _hwnd; return 0; }
+    public int GetWindow(out IntPtr phwnd) { phwnd = _hwnd; return _hwnd != IntPtr.Zero ? 0 : unchecked((int)0x80004005); }
     public int ContextSensitiveHelp(int fEnterMode) => ENotImpl;
 
-    // —— IShellView ——
+    // —— IShellView（Refresh 与 IWebBrowser::Refresh 同签名，共用上面的一份实现）——
     public int TranslateAccelerator(IntPtr pmsg) => ENotImpl;
     public int EnableModeless(int fEnable) => 0;
     public int UIActivate(uint uState) => 0;
-    public int CreateViewWindow(IntPtr psvPrevious, IntPtr pfs, IntPtr psb, IntPtr prcView, out IntPtr phWnd) { phWnd = _hwnd; return 0; }
+    public int CreateViewWindow(IntPtr psvPrevious, IntPtr pfs, IntPtr psb, IntPtr prcView, out IntPtr phWnd) { phWnd = IntPtr.Zero; return ENotImpl; }
     public int DestroyViewWindow() => 0;
-    public int GetCurrentInfo(IntPtr pfs) => ENotImpl;
+    public int GetCurrentInfo(IntPtr pfs) { pfs = IntPtr.Zero; return 0; }
     public int AddPropertySheetPages(uint dwReserved, IntPtr pfn, IntPtr lparam) => ENotImpl;
     public int SaveViewState() => 0;
+
     public int SelectItem(IntPtr pidlItem, uint uFlags)
     {
-        Program.Log("shim: SelectItem called flags=0x" + uFlags.ToString("X"));
+        // 与 Files 的 OpenInFolder::SelectItem 一致：只响应显式选择
+        if (pidlItem == IntPtr.Zero || (uFlags & (SVSI_SELECT | SVSI_FOCUSED | SVSI_ENSUREVISIBLE | SVSI_EDIT)) == 0)
+            return 0;
+
+        Program.Log("shim: SelectItem flags=0x" + uFlags.ToString("X"));
+        string? item = GetSelectedItem(pidlItem);
+        if (!string.IsNullOrEmpty(item))
+        {
+            _selectedItem = item;
+            Program.Log("shim: selected item " + item);
+            // 选中即完成：关闭伪窗口，让主泵退出并转发给主程序
+            PostMessageW(_hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
         return 0;
     }
     public int GetItemObject(uint uItem, ref Guid riid, out IntPtr ppv) { ppv = IntPtr.Zero; return unchecked((int)0x80004002); }
 
+    /// <summary>ILCombine(文件夹 PIDL, 子项 PIDL) → SHCreateItemFromIDList → 桌面绝对解析名。</summary>
+    private string? GetSelectedItem(IntPtr pidlItem)
+    {
+        try
+        {
+            if (_folderPidl == IntPtr.Zero) return null;
+            IntPtr absolute = ILCombine(_folderPidl, pidlItem);
+            if (absolute == IntPtr.Zero) return null;
+            try
+            {
+                Guid shellItemIid = new("43826D1E-E718-42EE-BC55-A1E261C37BFE"); // IID_IShellItem
+                if (SHCreateItemFromIDList(absolute, shellItemIid, out IntPtr item) != 0 || item == IntPtr.Zero)
+                    return null;
+                try
+                {
+                    var shellItem = (IShellItemMin)Marshal.GetObjectForIUnknown(item);
+                    // SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000
+                    if (shellItem.GetDisplayName(0x80028000, out IntPtr psz) == 0 && psz != IntPtr.Zero)
+                    {
+                        string name = Marshal.PtrToStringUni(psz) ?? "";
+                        Marshal.FreeCoTaskMem(psz);
+                        return name.Length > 0 ? name : null;
+                    }
+                }
+                finally
+                {
+                    Marshal.Release(item);
+                }
+            }
+            finally
+            {
+                CoTaskMemFree(absolute);
+            }
+        }
+        catch (Exception ex)
+        {
+            Program.Log("shim: GetSelectedItem exception " + ex.Message);
+        }
+        return null;
+    }
+
     private const int ENotImpl = unchecked((int)0x80004001);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr ILCombine(IntPtr pidl1, IntPtr pidl2);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHCreateItemFromIDList(IntPtr pidl, Guid riid, out IntPtr ppv);
+
+    [DllImport("ole32.dll")]
+    private static extern void CoTaskMemFree(IntPtr pv);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+}
+
+/// <summary>IShellItem 的最小调用封装（GetDisplayName）。</summary>
+[ComVisible(true), ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellItemMin
+{
+    [PreserveSig] int BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+    [PreserveSig] int GetParent(out IntPtr ppsi);
+    [PreserveSig] int GetDisplayName(uint sigdnName, out IntPtr ppszName);
+    [PreserveSig] int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+    [PreserveSig] int Compare(IntPtr psi, uint hint);
 }
