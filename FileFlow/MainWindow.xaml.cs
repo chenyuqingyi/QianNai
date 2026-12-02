@@ -3413,11 +3413,12 @@ public partial class MainWindow : Window
         _grouped = null;
         string mode = _state.GroupBy;
 
-        // 标记分组聚合（Fences 效果）：「不分组」模式下若该文件夹有标记组，
+        // 标记分组聚合（Fences 效果）：不分组模式下若该文件夹有标记组，
         // 成员聚拢置顶（组头显示组名+色条），未标记的散文件排在最后。
-        // 注意此分支必须在「非分组模式提前 return」之前——none 会被那道闸拦下。
+        // 注意：GroupBy 默认是空串（等同不分组），所以条件必须含 ""——
+        // 此分支也必须在「非分组模式提前 return」闸之前。
         // 其他分组模式（type/date/custom）按用户显式选择显示，标记只着色不聚合。
-        if (mode == "none")
+        if (mode is "none" or "")
         {
             var marks0 = MarkGroupsFor(_cwd);
             if (marks0.Count == 0 || _viewMode != "details" || _view.Count == 0) return;
@@ -3428,7 +3429,7 @@ public partial class MainWindow : Window
                 string key = "散文件";
                 for (int i = 0; i < marks0.Count; i++)
                 {
-                    if (marks0[i].Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
+                    if (MarkHit(marks0[i], it))
                     {
                         rank = i;
                         key = marks0[i].Name;
@@ -3631,15 +3632,15 @@ public partial class MainWindow : Window
         return neutral;
     }
 
-    /// <summary>当前文件夹的标记分组列表（无记录时返回空列表）。</summary>
+    /// <summary>当前文件夹的标记分组列表（过滤掉空成员组；无记录时返回空列表）。</summary>
     internal List<FolderMarkGroup> MarkGroupsFor(string path)
     {
         if (_state.FolderViews.TryGetValue(StateStore.FolderKey(path), out var fv))
-            return fv.MarkGroups;
+            return fv.MarkGroups.Where(g => g.Members.Count > 0).ToList();
         return new List<FolderMarkGroup>();
     }
 
-    /// <summary>保存当前文件夹的标记分组（保留既有视图偏好）。</summary>
+    /// <summary>保存当前文件夹的标记分组（剔除空成员组；保留既有视图偏好）。</summary>
     internal void SaveMarkGroups(string path, List<FolderMarkGroup> groups)
     {
         string key = StateStore.FolderKey(path);
@@ -3648,8 +3649,23 @@ public partial class MainWindow : Window
             fv = new FolderView();
             _state.FolderViews[key] = fv;
         }
-        fv.MarkGroups = groups;
+        fv.MarkGroups = groups.Where(g => g.Members.Count > 0).ToList();
         StateStore.Save(_state);
+    }
+
+    /// <summary>
+    /// 标记组成员命中：成员存 FullPath（精确到所在文件夹，不跨文件夹匹配）；
+    /// 兼容旧数据（不含目录分隔符的成员按文件名匹配）。
+    /// </summary>
+    internal static bool MarkHit(FolderMarkGroup g, FileItem it)
+    {
+        foreach (var m in g.Members)
+        {
+            if (string.Equals(m, it.FullPath, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!m.Contains('\\') && !m.Contains('/') &&
+                string.Equals(m, it.Name, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     /// <summary>把标记分组着色到当前视图的项目上（Rebuild 时调用；同名项目归入首个包含它的组）。</summary>
@@ -3669,7 +3685,7 @@ public partial class MainWindow : Window
             it.MarkDotBrush = Brushes.Transparent;
             foreach (var g in marks)
             {
-                if (g.Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
+                if (MarkHit(g, it))
                 {
                     it.MarkName = g.Name;
                     try
@@ -3706,7 +3722,7 @@ public partial class MainWindow : Window
         return null;
     }
 
-    /// <summary>把选中的项目加入/移出标记分组并持久化。</summary>
+    /// <summary>把选中的项目加入/移出标记分组并持久化（成员按 FullPath 记录，不跨文件夹）。</summary>
     internal void AssignMarkGroup(string groupName, bool add)
     {
         var marks = MarkGroupsFor(_cwd);
@@ -3715,12 +3731,21 @@ public partial class MainWindow : Window
         bool changed = false;
         foreach (var p in SelectedItemsList())
         {
-            if (add && !g.Members.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+            if (add)
             {
-                g.Members.Add(p.Name);
-                changed = true;
+                if (!g.Members.Contains(p.FullPath, StringComparer.OrdinalIgnoreCase))
+                {
+                    // 顺手清掉同名的旧式文件名成员（升级为 FullPath）
+                    g.Members.RemoveAll(x => !x.Contains('\\') && !x.Contains('/') &&
+                        string.Equals(x, p.Name, StringComparison.OrdinalIgnoreCase));
+                    g.Members.Add(p.FullPath);
+                    changed = true;
+                }
             }
-            else if (!add && g.Members.RemoveAll(x => string.Equals(x, p.Name, StringComparison.OrdinalIgnoreCase)) > 0)
+            else if (g.Members.RemoveAll(x =>
+                string.Equals(x, p.FullPath, StringComparison.OrdinalIgnoreCase) ||
+                (!x.Contains('\\') && !x.Contains('/') &&
+                 string.Equals(x, p.Name, StringComparison.OrdinalIgnoreCase))) > 0)
             {
                 changed = true;
             }
@@ -4487,13 +4512,13 @@ public partial class MainWindow : Window
             b2.Add(new Win11MenuItem { IconKey = "Ico.Copy", Label = multi ? "复制路径（多项）" : "复制路径", Action = CopySelectedPaths });
         if (b2.Count > 0) blocks.Add(b2);
 
-        // 标记分组：把选中项手动圈进彩色组（成员按文件名记到本文件夹名下，跨会话保留）
+        // 标记分组：把选中项手动圈进彩色组（成员按 FullPath 记到本文件夹名下，不跨文件夹）
         var markBlock = new List<Win11MenuItem>();
         var curMarks = MarkGroupsFor(_cwd);
         var selItems = SelectedItemsList();
         // 选中项所在的组（全部成员都属于同一组时显示「移除」）
         var hitGroup = curMarks.FirstOrDefault(g =>
-            selItems.All(i => g.Members.Contains(i.Name, StringComparer.OrdinalIgnoreCase)));
+            selItems.All(i => MarkHit(g, i)));
         if (hitGroup != null)
         {
             markBlock.Add(new Win11MenuItem
@@ -4522,8 +4547,8 @@ public partial class MainWindow : Window
                 var g = NewMarkGroupDialog();
                 if (g == null) return;
                 foreach (var i in selItems)
-                    if (!g.Members.Contains(i.Name, StringComparer.OrdinalIgnoreCase))
-                        g.Members.Add(i.Name);
+                    if (!g.Members.Contains(i.FullPath, StringComparer.OrdinalIgnoreCase))
+                        g.Members.Add(i.FullPath);
                 var marks = MarkGroupsFor(_cwd);
                 marks.Add(g);
                 SaveMarkGroups(_cwd, marks);
