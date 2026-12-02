@@ -1267,25 +1267,44 @@
                         </ListView.View>
                         <ListView.GroupStyle>
                             <GroupStyle>
+                                <!-- 围栏式组容器（Fences 效果）：整组成员被组色边框包住，
+                                     顶部为组名标签条（组色底 + 组名 + 数量） -->
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <Border x:Name="FenceBd"
+                                                            BorderBrush="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                                            BorderThickness="1.5"
+                                                            CornerRadius="8"
+                                                            Margin="2,4,2,8"
+                                                            SnapsToDevicePixels="True">
+                                                        <StackPanel>
+                                                            <!-- 组名标签条 -->
+                                                            <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                                                    CornerRadius="6,6,0,0" Padding="9,4,9,4">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="#101418" />
+                                                                    <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
+                                                                               FontSize="10.5" Margin="5,0,0,0"
+                                                                               Foreground="#101418" Opacity="0.75" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ItemsPresenter Margin="3,3,3,3" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
                                 <GroupStyle.HeaderTemplate>
                                     <DataTemplate>
-                                        <Border Padding="6,9,8,5" Margin="0,4,0,0"
-                                                BorderBrush="{DynamicResource LineSoftBrush}"
-                                                BorderThickness="0,0,0,1">
-                                            <StackPanel Orientation="Horizontal">
-                                                <!-- 自定义分组色条：绑定组名，经转换器查当前文件夹的组色 -->
-                                                <Border Width="4" Height="14" CornerRadius="2"
-                                                        Margin="0,0,7,0"
-                                                        Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                        VerticalAlignment="Center" />
-                                                <TextBlock Text="{Binding Name}" FontSize="11.5"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextDimBrush}" />
-                                                <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
-                                                           FontSize="11" Margin="5,0,0,0"
-                                                           Foreground="{DynamicResource TextFaintBrush}" />
-                                            </StackPanel>
-                                        </Border>
+                                        <!-- 标题条已由 ContainerStyle 提供；此 HeaderTemplate 置空避免重复 -->
+                                        <Border Padding="0" Margin="0,0,0,0" Height="0" />
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
