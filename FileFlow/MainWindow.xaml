@@ -79,9 +79,17 @@
                                         Margin="2,4,2,8"
                                         SnapsToDevicePixels="True">
                                     <StackPanel>
-                                        <!-- 组名标签条：左侧组名+数量，右侧组管理按钮（仅标记分组显示） -->
+                                        <!-- 组名标签条：左侧组名+数量，右侧组管理按钮（仅标记分组显示）；
+                                             按住标签条可拖动整组重排（上半=插到目标组前，下半=之后） -->
                                         <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                CornerRadius="6,6,0,0" Padding="8,3,4,3">
+                                                CornerRadius="6,6,0,0" Padding="8,3,4,3"
+                                                Cursor="SizeAll"
+                                                MouseLeftButtonDown="FenceHeader_MouseLeftButtonDown"
+                                                MouseMove="FenceHeader_MouseMove"
+                                                AllowDrop="True"
+                                                DragOver="FenceHeader_DragOver"
+                                                DragLeave="FenceHeader_DragLeave"
+                                                Drop="FenceHeader_Drop">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="1,0,0,0">
                                                     <TextBlock Text="{Binding Name}" FontSize="11.5"
@@ -95,10 +103,6 @@
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                                                             VerticalAlignment="Center"
                                                             Visibility="{Binding Name, Converter={StaticResource MarkGroupBtnConv}}">
-                                                    <Button Content="▲" Style="{StaticResource FenceBtn}"
-                                                            Click="FenceGroupUp_Click" ToolTip="组上移" />
-                                                    <Button Content="▼" Style="{StaticResource FenceBtn}"
-                                                            Click="FenceGroupDown_Click" ToolTip="组下移" />
                                                     <Button Content="⇅" Style="{StaticResource FenceBtn}"
                                                             Click="FenceGroupSort_Click"
                                                             ToolTip="组内排序：默认 → 名称 → 大小 → 修改日期" />

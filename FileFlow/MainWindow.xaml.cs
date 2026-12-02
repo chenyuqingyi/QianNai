@@ -3749,21 +3749,93 @@ public partial class MainWindow : Window
             ? cvg.Name as string
             : null;
 
-    // ---- 围栏组头按钮：组间排序 / 组内排序 / 解除分组 ----
+    // ---- 围栏组头拖拽排序 / 组内排序 / 解除分组 ----
+    // 按住标签条拖动整组重排：拖到目标组标签条上半 = 插到其前，下半 = 插到其后（1.57.1，替换原 ▲▼ 按钮）。
 
-    private void FenceGroupUp_Click(object sender, RoutedEventArgs e) => MoveFenceGroup(sender, -1);
+    private string? _fenceDragName;
+    private Point _fenceDragOrigin;
 
-    private void FenceGroupDown_Click(object sender, RoutedEventArgs e) => MoveFenceGroup(sender, 1);
-
-    private void MoveFenceGroup(object sender, int delta)
+    private void FenceHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // 按在 ⇅/✕ 管理按钮上时不启动拖拽（冒泡事件会先经过按钮再到达标签条）
+        if (IsSourceWithinFenceButton(e.OriginalSource)) return;
         string? name = FenceGroupNameFromSender(sender);
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name) || !HasMarkGroupNamed(name)) return;   // 散文件/系统分组不可拖
+        _fenceDragName = name;
+        _fenceDragOrigin = e.GetPosition(null);
+        ((UIElement)sender).CaptureMouse();   // 关键：光标离开标签条后 MouseMove 仍送达，否则纯竖向拖动永远到不了阈值
+    }
+
+    private static bool IsSourceWithinFenceButton(object? originalSource)
+    {
+        DependencyObject? d = originalSource as DependencyObject;
+        while (d != null)
+        {
+            if (d is System.Windows.Controls.Button) return true;
+            d = System.Windows.Media.VisualTreeHelper.GetParent(d);
+        }
+        return false;
+    }
+
+    private void FenceHeader_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_fenceDragName == null) return;
+        var src = (UIElement)sender;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _fenceDragName = null;
+            src.ReleaseMouseCapture();
+            return;
+        }
+        var pos = e.GetPosition(null);
+        if (Math.Abs(pos.X - _fenceDragOrigin.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(pos.Y - _fenceDragOrigin.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        string name = _fenceDragName;
+        _fenceDragName = null;
+        src.ReleaseMouseCapture();
+        try
+        {
+            DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
+        }
+        catch { }
+    }
+
+    private void FenceHeader_DragOver(object sender, DragEventArgs e)
+    {
+        if (sender is UIElement u) u.Opacity = 1.0;
+        bool valid = e.Data.GetDataPresent("FenceGroupName")
+            && FenceGroupNameFromSender(sender) is string t
+            && HasMarkGroupNamed(t);   // 只允许拖到标记分组的标签条上
+        e.Effects = valid ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+        if (valid && sender is UIElement u2) u2.Opacity = 0.75;   // 高亮可放置目标
+    }
+
+    private void FenceHeader_DragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is UIElement u) u.Opacity = 1.0;
+    }
+
+    private void FenceHeader_Drop(object sender, DragEventArgs e)
+    {
+        if (sender is UIElement u) u.Opacity = 1.0;
+        e.Handled = true;
+        if (!e.Data.GetDataPresent("FenceGroupName")) return;
+        string? dragName = e.Data.GetData("FenceGroupName") as string;
+        string? targetName = FenceGroupNameFromSender(sender);
+        if (string.IsNullOrEmpty(dragName) || string.IsNullOrEmpty(targetName) || dragName == targetName) return;
+        if (!HasMarkGroupNamed(dragName) || !HasMarkGroupNamed(targetName)) return;
+
         var marks = MarkGroupsFor(_cwd);
-        int idx = marks.FindIndex(g => g.Name == name);
-        int to = idx + delta;
-        if (idx < 0 || to < 0 || to >= marks.Count) return;
-        (marks[idx], marks[to]) = (marks[to], marks[idx]);
+        var drag = marks.FirstOrDefault(x => x.Name == dragName);
+        if (drag == null) return;
+        marks.Remove(drag);
+        int insert = marks.FindIndex(x => x.Name == targetName);
+        if (insert < 0) return;
+        bool dropBelow = e.GetPosition((IInputElement)sender).Y > ((FrameworkElement)sender).ActualHeight / 2;
+        if (dropBelow) insert++;
+        marks.Insert(insert, drag);
         SaveMarkGroups(_cwd, marks);
         Rebuild();
     }
