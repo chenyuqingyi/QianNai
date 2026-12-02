@@ -2873,6 +2873,11 @@ public partial class MainWindow : Window
                 widths[key] = col.Width;
         }
 
+        // 保留该文件夹的自定义分组（重建记录时必须带上，否则切换排序/视图会丢组）
+        var existing = _state.FolderViews.TryGetValue(StateStore.FolderKey(_cwd), out var oldFv)
+            ? oldFv.CustomGroups
+            : new List<FolderCustomGroup>();
+
         _state.FolderViews[StateStore.FolderKey(_cwd)] = new FolderView
         {
             View = _viewMode,
@@ -2881,6 +2886,7 @@ public partial class MainWindow : Window
             GroupBy = _state.GroupBy,
             IconTile = (int)_tileSize,
             ColumnWidths = widths,
+            CustomGroups = existing,
         };
 
         // 简单上限：超过 800 个目录时丢掉一半旧记录（Dictionary 无序，取一半即可）
@@ -2892,13 +2898,20 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>把当前文件夹的视图偏好应用到所有文件夹（清空按目录记录）。</summary>
+    /// <summary>把当前文件夹的视图偏好应用到所有文件夹（清空按目录记录，但保留各文件夹的自定义分组）。</summary>
     private void ApplyViewToAllFolders()
     {
+        var groups = _state.FolderViews.ToDictionary(kv => kv.Key, kv => kv.Value.CustomGroups);
         _state.FolderViews.Clear();
         _state.View = _viewMode;
         _state.IconTile = (int)_tileSize;
         StateStore.Save(_state);
+        // 恢复各文件夹的自定义分组（分组数据是用户手建的，不能被清掉）
+        foreach (var kv in groups)
+        {
+            if (kv.Value.Count > 0)
+                _state.FolderViews[kv.Key] = new FolderView { CustomGroups = kv.Value };
+        }
         ShowToast("已把当前视图设置应用到所有文件夹");
     }
 
@@ -3386,10 +3399,52 @@ public partial class MainWindow : Window
         _grouped = null;
         string mode = _state.GroupBy;
         if (mode is not ("type" or "date" or "created" or "accessed" or "size" or "taken" or "rating"
-            or "authors" or "tags" or "dimensions" or "duration")) return;
+            or "authors" or "tags" or "dimensions" or "duration" or "custom")) return;
         // 只有详细信息视图有组头；其它视图若强行分组只会打乱「文件夹优先」的顺序
         if (_viewMode != "details") return;
         if (_view.Count == 0) return;
+
+        // 自定义分组：按当前文件夹的 CustomGroups 关键词规则映射（组间按 Sort，未分组排最后）
+        if (mode == "custom")
+        {
+            var groups = CustomGroupsFor(_cwd);
+            if (groups.Count == 0) return;   // 还没建组：不分组，等用户在对话框里创建
+
+            foreach (var it in _view)
+            {
+                string name = it.Name;
+                FolderCustomGroup? hit = null;
+                foreach (var g in groups)
+                {
+                    foreach (var kw in g.Keywords)
+                    {
+                        if (kw.Length > 0 &&
+                            name.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                        {
+                            hit = g;
+                            break;
+                        }
+                    }
+                    if (hit != null) break;
+                }
+                if (hit != null)
+                {
+                    it.GroupKey = hit.Name;
+                    it.GroupRank = hit.Sort;
+                }
+                else
+                {
+                    it.GroupKey = "未分组";
+                    it.GroupRank = int.MaxValue;
+                }
+            }
+
+            _view = _view.OrderBy(i => i.GroupRank).ToList();
+            var gv = new ListCollectionView(_view);
+            gv.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.GroupKey)));
+            _grouped = gv;
+            return;
+        }
 
         foreach (var it in _view)
         {
@@ -3473,6 +3528,49 @@ public partial class MainWindow : Window
         if (it.Size < 100L * 1024 * 1024) return ("中（1 – 100 MB）", 2);
         if (it.Size < 1024L * 1024 * 1024) return ("大（100 MB – 1 GB）", 3);
         return ("超大（1 GB 以上）", 4);
+    }
+
+    /// <summary>当前文件夹的自定义分组列表（无记录时返回空列表，不创建存储项）。</summary>
+    internal List<FolderCustomGroup> CustomGroupsFor(string path)
+    {
+        if (_state.FolderViews.TryGetValue(StateStore.FolderKey(path), out var fv))
+            return fv.CustomGroups;
+        return new List<FolderCustomGroup>();
+    }
+
+    /// <summary>保存当前文件夹的自定义分组（创建 FolderView 记录；保留既有视图偏好）。</summary>
+    internal void SaveCustomGroups(string path, List<FolderCustomGroup> groups)
+    {
+        string key = StateStore.FolderKey(path);
+        if (!_state.FolderViews.TryGetValue(key, out var fv))
+        {
+            fv = new FolderView();
+            _state.FolderViews[key] = fv;
+        }
+        fv.CustomGroups = groups;
+        StateStore.Save(_state);
+    }
+
+    /// <summary>组名 → 组头色条颜色（custom 分组的组头使用；未匹配返回中性色）。</summary>
+    internal SolidColorBrush GroupColorOf(string groupName)
+    {
+        try
+        {
+            foreach (var g in CustomGroupsFor(_cwd))
+            {
+                if (string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase))
+                {
+                    var c = (Color)ColorConverter.ConvertFromString(g.Color);
+                    var b = new SolidColorBrush(c);
+                    b.Freeze();
+                    return b;
+                }
+            }
+        }
+        catch { }
+        var neutral = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x8E));
+        neutral.Freeze();
+        return neutral;
     }
 
     private void RestoreSelection()

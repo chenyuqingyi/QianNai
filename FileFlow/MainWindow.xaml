@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:FileFlow.Controls"
+        xmlns:converters="clr-namespace:FileFlow"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="千奈资源管理喵"
@@ -28,6 +29,9 @@
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- 自定义分组：组名 → 组头色条颜色（查当前文件夹的 CustomGroups） -->
+        <converters:GroupColorConverter x:Key="GroupColorConv" />
 
         <!-- 大图标尺寸（Ctrl+滚轮 在 16/48/96/256 四档间切换） -->
         <sys:Double x:Key="TileWidth">120</sys:Double>
@@ -1255,6 +1259,11 @@
                                                 BorderBrush="{DynamicResource LineSoftBrush}"
                                                 BorderThickness="0,0,0,1">
                                             <StackPanel Orientation="Horizontal">
+                                                <!-- 自定义分组色条：绑定组名，经转换器查当前文件夹的组色 -->
+                                                <Border Width="4" Height="14" CornerRadius="2"
+                                                        Margin="0,0,7,0"
+                                                        Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                                        VerticalAlignment="Center" />
                                                 <TextBlock Text="{Binding Name}" FontSize="11.5"
                                                            FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TextDimBrush}" />

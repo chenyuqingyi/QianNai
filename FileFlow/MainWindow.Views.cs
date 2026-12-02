@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using FileFlow.Models;
@@ -372,7 +373,7 @@ public partial class MainWindow
 
         foreach (var (key, label) in new[]
                  {
-                     ("none", "不分组"), ("type", "类型"), ("date", "修改日期"),
+                     ("none", "不分组"), ("custom", "自定义分组"), ("type", "类型"), ("date", "修改日期"),
                      ("created", "创建日期"), ("accessed", "访问日期"),
                      ("taken", "拍摄日期"), ("rating", "评级"),
                      ("authors", "作者"), ("tags", "标签"), ("dimensions", "尺寸"),
@@ -389,10 +390,39 @@ public partial class MainWindow
                 Rebuild();
                 if (k != "none" && _viewMode != "details")
                     ShowToast("分组只在“详细信息”视图里显示");
+                if (k == "custom" && CustomGroupsFor(_cwd).Count == 0)
+                {
+                    // 还没建组：直接带用户去创建
+                    ShowFolderGroupDialog();
+                }
             }));
         }
 
+        sub.Items.Add(new Separator());
+        sub.Items.Add(Mi("自定义分组设置…", "Ico.Sort", ShowFolderGroupDialog));
+
         return sub;
+    }
+
+    /// <summary>打开当前文件夹的「自定义分组」编辑对话框；保存后应用分组。</summary>
+    internal void ShowFolderGroupDialog()
+    {
+        if (_viewMode != "details")
+        {
+            SetViewMode("details");   // 分组只在详细信息视图显示，先切过去
+        }
+        var dlg = new FolderGroupDialog(_cwd, CustomGroupsFor(_cwd)) { Owner = this };
+        if (dlg.ShowDialog() == true && dlg.Result != null)
+        {
+            SaveCustomGroups(_cwd, dlg.Result);
+            if (_state.GroupBy != "custom")
+            {
+                _state.GroupBy = "custom";
+                RememberFolderView();
+                StateStore.Save(_state);
+            }
+            Rebuild();
+        }
     }
 
     // ============================================================ 视图切换的快捷键
@@ -403,4 +433,20 @@ public partial class MainWindow
         if (i < 0) i = 0;
         SetViewMode(order[(i + dir + order.Length) % order.Length]);
     }
+}
+
+/// <summary>自定义分组：组名 → 组头色条画刷（查主窗口当前文件夹的 CustomGroups）。</summary>
+public sealed class GroupColorConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        if (value is string name && Application.Current?.MainWindow is MainWindow mw)
+            return mw.GroupColorOf(name);
+        var fallback = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8A, 0x8A, 0x8E));
+        fallback.Freeze();
+        return fallback;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        => throw new NotSupportedException();
 }

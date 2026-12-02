@@ -1,0 +1,122 @@
+﻿<Window x:Class="FileFlow.FolderGroupDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="自定义分组" Width="560" Height="470"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}">
+    <Grid Margin="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="200" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 左：组列表 -->
+        <Grid Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ListBox x:Name="GroupList" Grid.Row="0"
+                     SelectionMode="Single"
+                     SelectionChanged="GroupList_SelectionChanged"
+                     Background="{DynamicResource BgBrush}"
+                     BorderBrush="{DynamicResource LineBrush}"
+                     BorderThickness="1"
+                     Height="280" />
+            <UniformGrid Grid.Row="1" Columns="2" Margin="0,8,0,0">
+                <Button x:Name="AddBtn" Content="添加组" Height="26" Margin="0,0,4,0" Click="AddBtn_Click" />
+                <Button x:Name="DelBtn" Content="删除组" Height="26" Margin="4,0,0,0" Click="DelBtn_Click" />
+            </UniformGrid>
+            <UniformGrid Grid.Row="2" Columns="2" Margin="0,6,0,0">
+                <Button x:Name="UpBtn" Content="上移 ↑" Height="26" Margin="0,0,4,0" Click="UpBtn_Click" />
+                <Button x:Name="DownBtn" Content="下移 ↓" Height="26" Margin="4,0,0,0" Click="DownBtn_Click" />
+            </UniformGrid>
+        </Grid>
+
+        <!-- 右：选中组的编辑 -->
+        <Grid Grid.Column="2" x:Name="EditPane">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="组名称" Margin="0,2,0,4"
+                       Foreground="{DynamicResource TextDimBrush}" />
+            <TextBox x:Name="NameBox" Grid.Row="1" Height="28" Padding="6,4,0,0"
+                     Background="{DynamicResource BgBrush}"
+                     BorderBrush="{DynamicResource LineBrush}"
+                     Foreground="{DynamicResource TextBrush}"
+                     TextChanged="NameBox_TextChanged" />
+
+            <TextBlock Grid.Row="2" Text="颜色" Margin="0,12,0,4"
+                       Foreground="{DynamicResource TextDimBrush}" />
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,2,0,0">
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="{DynamicResource AccentBrush}" Cursor="Hand"
+                        ToolTip="蓝色" MouseLeftButtonDown="Swatch_Click" Tag="#4CC2FF" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#4ADE80" Cursor="Hand" ToolTip="绿色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#4ADE80" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#FBBF24" Cursor="Hand" ToolTip="黄色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#FBBF24" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#F87454" Cursor="Hand" ToolTip="橙红"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#F87454" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#EF4467" Cursor="Hand" ToolTip="红色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#EF4467" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#A78BFA" Cursor="Hand" ToolTip="紫色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#A78BFA" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#22D3EE" Cursor="Hand" ToolTip="青色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#22D3EE" />
+                <Border Width="22" Height="22" CornerRadius="4" Margin="0,0,4,0"
+                        Background="#F472B6" Cursor="Hand" ToolTip="粉色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#F472B6" />
+                <Border Width="22" Height="22" CornerRadius="4"
+                        Background="#8A8A8E" Cursor="Hand" ToolTip="灰色"
+                        MouseLeftButtonDown="Swatch_Click" Tag="#8A8A8E" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="4" Margin="0,12,0,4"
+                       Foreground="{DynamicResource TextDimBrush}"
+                       Text="关键词规则（逗号或分号分隔；名称包含任一关键词的项目归入本组，忽略大小写）" TextWrapping="Wrap" />
+            <TextBox x:Name="KeywordsBox" Grid.Row="5" Height="86"
+                     AcceptsReturn="False" TextWrapping="Wrap"
+                     Padding="6,4,0,0" VerticalScrollBarVisibility="Auto"
+                     Background="{DynamicResource BgBrush}"
+                     BorderBrush="{DynamicResource LineBrush}"
+                     Foreground="{DynamicResource TextBrush}"
+                     TextChanged="KeywordsBox_TextChanged" />
+
+            <!-- 确定按钮行 -->
+            <Grid Grid.Row="6" Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="HintText" Grid.Column="0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextBrush}" Opacity="0.6"
+                           Text="未匹配任何关键词的项目会归入「未分组」（排最后）"
+                           TextWrapping="Wrap" />
+                <Button x:Name="OkBtn" Grid.Column="1" Content="确定" Width="84" Height="30"
+                        Margin="8,0,0,0" IsDefault="True" Click="OkBtn_Click" />
+                <Button x:Name="CancelBtn" Grid.Column="2" Content="取消" Width="84" Height="30"
+                        Margin="8,0,0,0" IsCancel="True" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
+
