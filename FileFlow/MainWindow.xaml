@@ -79,22 +79,27 @@
                                         Margin="2,4,2,8"
                                         SnapsToDevicePixels="True">
                                     <StackPanel>
-                                        <!-- 组名标签条：左侧组名+数量，右侧组管理按钮（仅标记分组显示）；
-                                             按住标签条可拖动整组重排（上半=插到目标组前，下半=之后） -->
-                                        <Border Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
-                                                CornerRadius="6,6,0,0" Padding="8,3,4,3"
-                                                Cursor="SizeAll"
-                                                MouseLeftButtonDown="FenceHeader_MouseLeftButtonDown"
-                                                MouseMove="FenceHeader_MouseMove"
+                                        <!-- 组名标签条：左侧 ≡ 拖动把手 + 组名 + 数量，右侧 ⇅✕（仅标记分组显示）；
+                                             按住把手拖动整组重排（悬停目标上半=插其前，下半=插其后） -->
+                                        <Border x:Name="FenceHeader"
+                                                Background="{Binding Name, Converter={StaticResource GroupColorConv}}"
+                                                CornerRadius="6,6,0,0" Padding="6,3,4,3"
                                                 AllowDrop="True"
                                                 DragOver="FenceHeader_DragOver"
                                                 DragLeave="FenceHeader_DragLeave"
                                                 Drop="FenceHeader_Drop">
                                             <Grid>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="1,0,0,0">
+                                                    <Button Content="≡" Style="{StaticResource FenceBtn}"
+                                                            FontSize="11"
+                                                            Visibility="{Binding Name, Converter={StaticResource MarkGroupBtnConv}}"
+                                                            PreviewMouseLeftButtonDown="FenceGrip_MouseLeftButtonDown"
+                                                            PreviewMouseMove="FenceGrip_MouseMove"
+                                                            ToolTip="按住拖动调整组顺序：悬停目标组，上半=放到它前面，下半=放到它后面" />
                                                     <TextBlock Text="{Binding Name}" FontSize="11.5"
                                                                FontWeight="SemiBold"
-                                                               Foreground="#101418" VerticalAlignment="Center" />
+                                                               Foreground="#101418" VerticalAlignment="Center"
+                                                               Margin="5,0,0,0" />
                                                     <TextBlock Text="{Binding ItemCount, StringFormat=（{0}）}"
                                                                FontSize="10.5" Margin="5,0,0,0"
                                                                Foreground="#101418" Opacity="0.75"

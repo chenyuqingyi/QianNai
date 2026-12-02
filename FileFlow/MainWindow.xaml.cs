@@ -3750,34 +3750,35 @@ public partial class MainWindow : Window
             : null;
 
     // ---- 围栏组头拖拽排序 / 组内排序 / 解除分组 ----
-    // 按住标签条拖动整组重排：拖到目标组标签条上半 = 插到其前，下半 = 插到其后（1.57.1，替换原 ▲▼ 按钮）。
+    // 组头左侧 ≡ 把手：按住拖动整组重排（1.57.2）。拖到目标组标签条上半 = 插到其前，下半 = 插到其后。
+    // 不能在整条标签条上拖——列表的框选（marquee）会在标签条按下时捕获鼠标打断拖拽。
 
     private string? _fenceDragName;
     private Point _fenceDragOrigin;
 
-    private void FenceHeader_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // 按在 ⇅/✕ 管理按钮上时不启动拖拽（冒泡事件会先经过按钮再到达标签条）
-        if (IsSourceWithinFenceButton(e.OriginalSource)) return;
-        string? name = FenceGroupNameFromSender(sender);
-        if (string.IsNullOrEmpty(name) || !HasMarkGroupNamed(name)) return;   // 散文件/系统分组不可拖
-        _fenceDragName = name;
-        _fenceDragOrigin = e.GetPosition(null);
-        ((UIElement)sender).CaptureMouse();   // 关键：光标离开标签条后 MouseMove 仍送达，否则纯竖向拖动永远到不了阈值
-    }
-
-    private static bool IsSourceWithinFenceButton(object? originalSource)
+    /// <summary>判定事件源是否在围栏组头标签条内（把手/⇅/✕/组名区）——列表框选与行拖拽必须避开。</summary>
+    internal static bool IsSourceWithinFenceHeader(object? originalSource)
     {
         DependencyObject? d = originalSource as DependencyObject;
         while (d != null)
         {
-            if (d is System.Windows.Controls.Button) return true;
+            if (d is Border b && b.Name == "FenceHeader") return true;
             d = System.Windows.Media.VisualTreeHelper.GetParent(d);
         }
         return false;
     }
 
-    private void FenceHeader_MouseMove(object sender, MouseEventArgs e)
+    private void FenceGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        string? name = FenceGroupNameFromSender(sender);
+        if (string.IsNullOrEmpty(name) || !HasMarkGroupNamed(name)) return;   // 散文件/系统分组无把手动作
+        _fenceDragName = name;
+        _fenceDragOrigin = e.GetPosition(null);
+        ((UIElement)sender).CaptureMouse();   // 光标离开把手后 MouseMove 仍送达（把手仅 ~20px 宽）
+        e.Handled = true;
+    }
+
+    private void FenceGrip_MouseMove(object sender, MouseEventArgs e)
     {
         if (_fenceDragName == null) return;
         var src = (UIElement)sender;
@@ -3799,6 +3800,7 @@ public partial class MainWindow : Window
             DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
         }
         catch { }
+        e.Handled = true;
     }
 
     private void FenceHeader_DragOver(object sender, DragEventArgs e)
@@ -4420,6 +4422,10 @@ public partial class MainWindow : Window
     private void List_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         ActivatePaneBySender(sender);
+
+        // 围栏组头（≡ 把手 / ⇅ / ✕ / 组名区）按下：交给组拖拽与组管理按钮处理，
+        // 绝不能落入下面的框选分支——BeginMarquee 会捕获鼠标，把组拖拽打断（1.57.2）。
+        if (IsSourceWithinFenceHeader(e.OriginalSource)) return;
 
         if (_renaming != null)
         {
