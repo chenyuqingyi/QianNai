@@ -23,15 +23,17 @@ namespace FileFlow.Services;
 /// </summary>
 internal static class ExplorerWatchService
 {
+    private const uint EVENT_OBJECT_CREATE = 0x8000;
     private const uint EVENT_OBJECT_SHOW = 0x8002;
     private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
     private const uint WINEVENT_OUTOFCONTEXT = 0;
     private const int OBJID_WINDOW = 0;
     private const uint WM_CLOSE = 0x0010;
+    private const int DWMWA_CLOAK = 13;
 
     private const int PollIntervalMs = 100;     // 轮询兜底间隔（发现延迟均值 = 半个间隔）
     private const int RetryCooldownMs = 200;    // 一次接管尝试失败后的冷却（防重试风暴）
-    private const int GiveUpAfterMs = 5000;     // 窗口出现超过该时长仍无法接管：永久放行
+    private const int CloakTimeoutMs = 6000;    // cloak 超过该时长强制撤销（放行窗口必须可见）
 
     private static WinEventProc? _hookProc;
     private static IntPtr _hook;
@@ -42,6 +44,7 @@ internal static class ExplorerWatchService
     private static readonly Dictionary<long, DateTime> _lastAttempt = new();
     private static readonly Dictionary<long, DateTime> _firstSeen = new();
     private static readonly HashSet<long> _inFlight = new();            // 正在执行 TakeOver 的窗口（并发去重）
+    private static readonly Dictionary<long, DateTime> _cloaked = new(); // 已 cloak 的窗口（接管成功即关闭；放行时撤销）
     private static readonly object _lock = new();
 
     /// <summary>开始监听。onOpenPath 在 UI 线程上被调用（传文件夹路径）。</summary>
@@ -53,6 +56,7 @@ internal static class ExplorerWatchService
             _released.Clear();
             _lastAttempt.Clear();
             _firstSeen.Clear();
+            _cloaked.Clear();
         }
 
         _dispatcher = dispatcher;
@@ -73,8 +77,9 @@ internal static class ExplorerWatchService
         }, IntPtr.Zero);
 
         _hookProc = OnWinEvent;
+        // CREATE：窗口刚创建尚未显示 → 立即 cloak（用户从第一帧就看不到 explorer）；
         // SHOW：新窗口出现；NAMECHANGE：标题变化（explorer 导航完成瞬间，路径此刻可读）
-        _hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+        _hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
 
         // WinEventHook 的派发并非总是可靠，轮询兜底保证接管一定生效。
         _pollTimer = new System.Threading.Timer(_ => PollTick(), null, PollIntervalMs, PollIntervalMs);
@@ -90,6 +95,12 @@ internal static class ExplorerWatchService
         {
             UnhookWinEvent(_hook);
             _hook = IntPtr.Zero;
+        }
+        // 撤销所有 cloak：放行窗口必须对用户可见
+        lock (_lock)
+        {
+            foreach (long key in _cloaked.Keys) Uncloak(new IntPtr(key));
+            _cloaked.Clear();
         }
         _dispatcher = null;
         _onOpenPath = null;
@@ -113,7 +124,7 @@ internal static class ExplorerWatchService
         }
     }
 
-    /// <summary>轮询兜底：枚举顶层窗口，发现资源管理器文件夹窗口就接管。</summary>
+    /// <summary>轮询兜底：枚举顶层窗口，发现资源管理器文件夹窗口就接管；同时兜底 cloak 与超时撤销。</summary>
     private static void PollTick()
     {
         try
@@ -128,6 +139,26 @@ internal static class ExplorerWatchService
                 {
                     return true;
                 }
+
+                // cloak 超时保险：放行窗口超过 CloakTimeoutMs 强制恢复可见
+                bool cloaked;
+                DateTime cloakTime;
+                lock (_lock) cloaked = _cloaked.TryGetValue(key, out cloakTime);
+                if (cloaked && (DateTime.UtcNow - cloakTime).TotalMilliseconds > CloakTimeoutMs)
+                {
+                    Uncloak(hwnd);
+                    lock (_lock) _cloaked.Remove(key);
+                }
+
+                // hook 丢失 CREATE 时兜底：已显示但未 cloak 的未放行窗口立即 cloak
+                bool released;
+                lock (_lock) released = _released.Contains(key);
+                if (!released && !cloaked && IsWindowVisible(hwnd))
+                {
+                    Cloak(hwnd);
+                    lock (_lock) _cloaked[key] = DateTime.UtcNow;
+                }
+
                 if (!TryClaim(key)) return true;
 
                 App.FolderLog("watch: poll found explorer hwnd=0x" + key.ToString("X"));
@@ -156,6 +187,21 @@ internal static class ExplorerWatchService
             {
                 return;
             }
+
+            if (evt == EVENT_OBJECT_CREATE)
+            {
+                // 窗口刚创建（尚未显示）：立即 cloak，让用户从第一帧就看不到 explorer。
+                // 不在此认领接管——SHOW 事件随后到来时走正常接管流程。
+                bool released;
+                lock (_lock) released = _released.Contains(key);
+                if (!released)
+                {
+                    Cloak(hwnd);
+                    lock (_lock) _cloaked[key] = DateTime.UtcNow;
+                }
+                return;
+            }
+
             if (!TryClaim(key)) return;
 
             App.FolderLog("watch: hook found explorer evt=0x" + evt.ToString("X") + " hwnd=0x" + key.ToString("X"));
@@ -166,6 +212,26 @@ internal static class ExplorerWatchService
         {
             // hook 回调绝不能抛异常
         }
+    }
+
+    private static void Cloak(IntPtr hwnd)
+    {
+        try
+        {
+            int on = 1;
+            DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref on, sizeof(int));
+        }
+        catch { }
+    }
+
+    private static void Uncloak(IntPtr hwnd)
+    {
+        try
+        {
+            int off = 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref off, sizeof(int));
+        }
+        catch { }
     }
 
     private static void TakeOver(long hwndValue)
@@ -194,24 +260,33 @@ internal static class ExplorerWatchService
                         dispatcher.BeginInvoke(new Action(() => open(path)));
                     }
                     lock (_lock) _released.Add(hwndValue);
-                    // 立即关闭资源管理器窗口：千奈窗口此时已开始显示，
-                    // explorer 的关闭动画恰好填充窗口切换间隙，缩短闪现时间
+                    lock (_lock) _cloaked.Remove(hwndValue);
+                    // 立即关闭资源管理器窗口：窗口处于 cloaked 状态（用户从未看到它），
+                    // 关闭无任何视觉痕迹
                     PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
                 if (resolved)
-                    break;   // 确定是 shell 命名空间等非文件路径：立即放行，不空耗重试
+                {
+                    // shell 命名空间（此电脑/回收站等）：立即永久放行并恢复窗口可见
+                    lock (_lock)
+                    {
+                        _released.Add(hwndValue);
+                        _cloaked.Remove(hwndValue);
+                    }
+                    Uncloak(hwnd);
+                    App.FolderLog("watch: shell namespace, released hwnd=0x" + hwndValue.ToString("X") + " diag=" + lastDiag);
+                    return;
+                }
                 System.Threading.Thread.Sleep(50);
             }
-            // 始终拿不到文件系统路径（shell 命名空间，如「此电脑」「回收站」）：放行。
+            // 始终拿不到文件系统路径：超时放行并恢复可见。
             lock (_lock)
             {
-                if (_firstSeen.TryGetValue(hwndValue, out var seen) &&
-                    (DateTime.UtcNow - seen).TotalMilliseconds > GiveUpAfterMs)
-                {
-                    _released.Add(hwndValue);   // 超时永久放行：该窗口不再参与接管
-                }
+                _released.Add(hwndValue);
+                _cloaked.Remove(hwndValue);
             }
+            Uncloak(hwnd);
             App.FolderLog("watch: no filesystem path, keep explorer hwnd=0x" + hwndValue.ToString("X") + " diag=" + lastDiag);
         }
         catch (Exception ex)
@@ -365,6 +440,9 @@ internal static class ExplorerWatchService
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private const uint GA_ROOT = 2;
 
