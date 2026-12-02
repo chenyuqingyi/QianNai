@@ -92,6 +92,18 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>分组的排序权重，保证「今天/昨天」这类分组不会乱序。</summary>
     public int GroupRank { get; set; }
 
+    /// <summary>标记分组：所属组名（Rebuild 时统一赋值；空 = 未标记）。</summary>
+    public string MarkName { get; set; } = "";
+
+    /// <summary>标记分组：所属组色（画刷，行背景与色条绑定用）。</summary>
+    public Brush MarkBrush { get; set; } = Brushes.Transparent;
+
+    /// <summary>标记分组：组色的非透明版本（名称色点绑定用）。</summary>
+    public Brush MarkDotBrush { get; set; } = Brushes.Transparent;
+
+    /// <summary>是否属于某个标记分组（行样式触发用）。</summary>
+    public bool Marked => MarkName.Length > 0;
+
     private string _editName = "";
     public string EditName
     {

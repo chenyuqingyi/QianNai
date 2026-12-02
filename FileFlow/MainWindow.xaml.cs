@@ -2873,10 +2873,13 @@ public partial class MainWindow : Window
                 widths[key] = col.Width;
         }
 
-        // 保留该文件夹的自定义分组（重建记录时必须带上，否则切换排序/视图会丢组）
+        // 保留该文件夹的自定义分组与标记分组（重建记录时必须带上，否则切换排序/视图会丢组）
         var existing = _state.FolderViews.TryGetValue(StateStore.FolderKey(_cwd), out var oldFv)
             ? oldFv.CustomGroups
             : new List<FolderCustomGroup>();
+        var existingMarks = _state.FolderViews.TryGetValue(StateStore.FolderKey(_cwd), out oldFv!)
+            ? oldFv.MarkGroups
+            : new List<FolderMarkGroup>();
 
         _state.FolderViews[StateStore.FolderKey(_cwd)] = new FolderView
         {
@@ -2887,6 +2890,7 @@ public partial class MainWindow : Window
             IconTile = (int)_tileSize,
             ColumnWidths = widths,
             CustomGroups = existing,
+            MarkGroups = existingMarks,
         };
 
         // 简单上限：超过 800 个目录时丢掉一半旧记录（Dictionary 无序，取一半即可）
@@ -2898,19 +2902,28 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>把当前文件夹的视图偏好应用到所有文件夹（清空按目录记录，但保留各文件夹的自定义分组）。</summary>
+    /// <summary>把当前文件夹的视图偏好应用到所有文件夹（清空按目录记录，但保留各文件夹的分组）。</summary>
     private void ApplyViewToAllFolders()
     {
         var groups = _state.FolderViews.ToDictionary(kv => kv.Key, kv => kv.Value.CustomGroups);
+        var marks = _state.FolderViews.ToDictionary(kv => kv.Key, kv => kv.Value.MarkGroups);
         _state.FolderViews.Clear();
         _state.View = _viewMode;
         _state.IconTile = (int)_tileSize;
         StateStore.Save(_state);
-        // 恢复各文件夹的自定义分组（分组数据是用户手建的，不能被清掉）
+        // 恢复各文件夹的自定义分组与标记分组（分组数据是用户手建的，不能被清掉）
         foreach (var kv in groups)
         {
             if (kv.Value.Count > 0)
                 _state.FolderViews[kv.Key] = new FolderView { CustomGroups = kv.Value };
+        }
+        foreach (var kv in marks)
+        {
+            if (kv.Value.Count > 0)
+            {
+                if (_state.FolderViews.TryGetValue(kv.Key, out var fv)) fv.MarkGroups = kv.Value;
+                else _state.FolderViews[kv.Key] = new FolderView { MarkGroups = kv.Value };
+            }
         }
         ShowToast("已把当前视图设置应用到所有文件夹");
     }
@@ -3305,6 +3318,7 @@ public partial class MainWindow : Window
 
         ApplyGrouping();
         long tGroup = perfSw.ElapsedMilliseconds;
+        ApplyMarkGroups();
         ApplyItemsSource();
         long tBind = perfSw.ElapsedMilliseconds;
         RestoreSelection();
@@ -3571,6 +3585,106 @@ public partial class MainWindow : Window
         var neutral = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x8E));
         neutral.Freeze();
         return neutral;
+    }
+
+    /// <summary>当前文件夹的标记分组列表（无记录时返回空列表）。</summary>
+    internal List<FolderMarkGroup> MarkGroupsFor(string path)
+    {
+        if (_state.FolderViews.TryGetValue(StateStore.FolderKey(path), out var fv))
+            return fv.MarkGroups;
+        return new List<FolderMarkGroup>();
+    }
+
+    /// <summary>保存当前文件夹的标记分组（保留既有视图偏好）。</summary>
+    internal void SaveMarkGroups(string path, List<FolderMarkGroup> groups)
+    {
+        string key = StateStore.FolderKey(path);
+        if (!_state.FolderViews.TryGetValue(key, out var fv))
+        {
+            fv = new FolderView();
+            _state.FolderViews[key] = fv;
+        }
+        fv.MarkGroups = groups;
+        StateStore.Save(_state);
+    }
+
+    /// <summary>把标记分组着色到当前视图的项目上（Rebuild 时调用；同名项目归入首个包含它的组）。</summary>
+    private void ApplyMarkGroups()
+    {
+        var marks = MarkGroupsFor(_cwd);
+        if (marks.Count == 0)
+        {
+            foreach (var it in _view) { it.MarkName = ""; it.MarkBrush = Brushes.Transparent; it.MarkDotBrush = Brushes.Transparent; }
+            return;
+        }
+
+        foreach (var it in _view)
+        {
+            it.MarkName = "";
+            it.MarkBrush = Brushes.Transparent;
+            it.MarkDotBrush = Brushes.Transparent;
+            foreach (var g in marks)
+            {
+                if (g.Members.Contains(it.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    it.MarkName = g.Name;
+                    try
+                    {
+                        var c = (Color)ColorConverter.ConvertFromString(g.Color);
+                        var soft = new SolidColorBrush(Color.FromArgb(0x22, c.R, c.G, c.B)); // ~13% 透明背景
+                        soft.Freeze();
+                        var solid = new SolidColorBrush(c);
+                        solid.Freeze();
+                        it.MarkBrush = soft;
+                        it.MarkDotBrush = solid;
+                    }
+                    catch { }
+                    break;   // 只归第一个包含它的组
+                }
+            }
+        }
+    }
+
+    /// <summary>打开「新建标记分组」对话框：命名 + 选色，返回组（取消返回 null）。</summary>
+    internal FolderMarkGroup? NewMarkGroupDialog()
+    {
+        var dlg = new MarkGroupDialog();
+        dlg.Owner = this;
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.GroupName))
+        {
+            return new FolderMarkGroup
+            {
+                Name = dlg.GroupName.Trim(),
+                Color = dlg.GroupColor,
+                Members = new List<string>(),
+            };
+        }
+        return null;
+    }
+
+    /// <summary>把选中的项目加入/移出标记分组并持久化。</summary>
+    internal void AssignMarkGroup(string groupName, bool add)
+    {
+        var marks = MarkGroupsFor(_cwd);
+        var g = marks.FirstOrDefault(m => string.Equals(m.Name, groupName, StringComparison.OrdinalIgnoreCase));
+        if (g == null) return;
+        bool changed = false;
+        foreach (var p in SelectedItemsList())
+        {
+            if (add && !g.Members.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                g.Members.Add(p.Name);
+                changed = true;
+            }
+            else if (!add && g.Members.RemoveAll(x => string.Equals(x, p.Name, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        SaveMarkGroups(_cwd, marks);
+        Rebuild();
+        ShowToast(add ? $"已把 {SelectedItemsList().Count} 项加入「{groupName}」" : $"已从「{groupName}」移除");
     }
 
     private void RestoreSelection()
@@ -4328,6 +4442,52 @@ public partial class MainWindow : Window
         if (FileMenuOn("copypath"))
             b2.Add(new Win11MenuItem { IconKey = "Ico.Copy", Label = multi ? "复制路径（多项）" : "复制路径", Action = CopySelectedPaths });
         if (b2.Count > 0) blocks.Add(b2);
+
+        // 标记分组：把选中项手动圈进彩色组（成员按文件名记到本文件夹名下，跨会话保留）
+        var markBlock = new List<Win11MenuItem>();
+        var curMarks = MarkGroupsFor(_cwd);
+        var selItems = SelectedItemsList();
+        // 选中项所在的组（全部成员都属于同一组时显示「移除」）
+        var hitGroup = curMarks.FirstOrDefault(g =>
+            selItems.All(i => g.Members.Contains(i.Name, StringComparer.OrdinalIgnoreCase)));
+        if (hitGroup != null)
+        {
+            markBlock.Add(new Win11MenuItem
+            {
+                IconKey = "Ico.Close",
+                Label = $"从「{hitGroup.Name}」移除",
+                Action = () => AssignMarkGroup(hitGroup.Name, add: false),
+            });
+        }
+        foreach (var g in curMarks)
+        {
+            if (g == hitGroup) continue;
+            markBlock.Add(new Win11MenuItem
+            {
+                IconKey = "Ico.Folder",
+                Label = $"加入「{g.Name}」",
+                Action = () => AssignMarkGroup(g.Name, add: true),
+            });
+        }
+        markBlock.Add(new Win11MenuItem
+        {
+            IconKey = "Ico.Sort",
+            Label = multi ? $"新建标记分组（{selItems.Count} 项）…" : "新建标记分组…",
+            Action = () =>
+            {
+                var g = NewMarkGroupDialog();
+                if (g == null) return;
+                foreach (var i in selItems)
+                    if (!g.Members.Contains(i.Name, StringComparer.OrdinalIgnoreCase))
+                        g.Members.Add(i.Name);
+                var marks = MarkGroupsFor(_cwd);
+                marks.Add(g);
+                SaveMarkGroups(_cwd, marks);
+                Rebuild();
+                ShowToast($"已创建标记分组「{g.Name}」（{g.Members.Count} 项）");
+            },
+        });
+        if (markBlock.Count > 0) blocks.Add(markBlock);
 
         var b3 = new List<Win11MenuItem>();
         if (FileMenuOn("pin"))

@@ -92,6 +92,12 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ListViewItem">
                         <Grid>
+                            <!-- 标记分组层：手动圈选的组成员行（左缘色条 + 淡组色背景） -->
+                            <Border x:Name="markBd" Background="{Binding MarkBrush}"
+                                    BorderBrush="{Binding MarkDotBrush}" BorderThickness="3,0,0,0"
+                                    CornerRadius="6" Margin="0,1"
+                                    Visibility="{Binding Marked, Converter={StaticResource BoolToVis}}"
+                                    SnapsToDevicePixels="True" />
                             <Border x:Name="bd" Background="Transparent" CornerRadius="6" Margin="0,1"
                                     SnapsToDevicePixels="True" />
                             <Border x:Name="hoverBd" Background="{DynamicResource HoverBrush}"
@@ -177,10 +183,18 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="5" Margin="0,0,0,1"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
+                        <Grid>
+                            <!-- 标记分组层 -->
+                            <Border x:Name="markBd" Background="{Binding MarkBrush}"
+                                    BorderBrush="{Binding MarkDotBrush}" BorderThickness="3,0,0,0"
+                                    CornerRadius="5" Margin="0,0,0,1"
+                                    Visibility="{Binding Marked, Converter={StaticResource BoolToVis}}"
+                                    SnapsToDevicePixels="True" />
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="5" Margin="0,0,0,1"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding Pin}" Value="Top">
                                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource PinTopBgBrush}" />

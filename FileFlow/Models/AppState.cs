@@ -41,6 +41,9 @@ public sealed class FolderView
 
     /// <summary>该文件夹的自定义分组（名称 / 颜色 / 排序 / 关键词规则），随 state.json 持久化。</summary>
     public List<FolderCustomGroup> CustomGroups { get; set; } = new();
+
+    /// <summary>该文件夹的标记分组（手动圈选成员，行着色显示），随 state.json 持久化。</summary>
+    public List<FolderMarkGroup> MarkGroups { get; set; } = new();
 }
 
 /// <summary>文件夹内的一个自定义分类组：名称匹配任一关键词的项目归入该组。</summary>
@@ -53,6 +56,16 @@ public sealed class FolderCustomGroup
     public int Sort { get; set; } = 0;
     /// <summary>关键词规则：项目名称包含任一关键词（忽略大小写）即归入本组。</summary>
     public List<string> Keywords { get; set; } = new();
+}
+
+/// <summary>文件夹内的一个标记分组：用户手动圈选若干项目（可不相邻），成员行按组色着色显示。</summary>
+public sealed class FolderMarkGroup
+{
+    public string Name { get; set; } = "";
+    /// <summary>组色（#RRGGBB），用于成员行背景与左缘色条。</summary>
+    public string Color { get; set; } = "#F87454";
+    /// <summary>成员（文件/文件夹名，相对本文件夹；跨会话持久化）。</summary>
+    public List<string> Members { get; set; } = new();
 }
 
 /// <summary>用户保存的搜索（关键词 + 筛选条件 + 范围）。</summary>
