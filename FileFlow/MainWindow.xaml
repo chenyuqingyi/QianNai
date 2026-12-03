@@ -760,7 +760,7 @@
 
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition x:Name="CaptionRow" Height="42" />
             <RowDefinition Height="*" />

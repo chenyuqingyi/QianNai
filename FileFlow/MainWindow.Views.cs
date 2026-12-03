@@ -2,8 +2,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using FileFlow.Models;
 
 namespace FileFlow;
@@ -460,4 +462,96 @@ public sealed class MarkGroupActionConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
         => throw new NotSupportedException();
+}
+
+/// <summary>
+/// 拖拽标记分组时的动效层（挂窗口根 Grid）：跟随鼠标的组名胶囊幻影（组色底+淡入+阴影）
+/// + 目标组标签条上/下边缘的插入位置指示线。位置由 MainWindow 在 GiveFeedback / DragOver 中驱动。
+/// </summary>
+internal sealed class FenceDragAdorner : Adorner
+{
+    private readonly Canvas _canvas = new() { IsHitTestVisible = false };
+    private readonly Border _ghost;
+    private readonly System.Windows.Shapes.Rectangle _line = new()
+    {
+        Height = 3,
+        RadiusX = 1.5,
+        RadiusY = 1.5,
+        Fill = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top,
+        Visibility = Visibility.Collapsed,
+    };
+
+    public FenceDragAdorner(UIElement adorned, string name, Brush color) : base(adorned)
+    {
+        _ghost = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 4, 12, 4),
+            Background = color,
+            BorderBrush = color,
+            BorderThickness = new Thickness(1.5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            RenderTransform = new TranslateTransform(-200, -200),   // 显示前藏在窗口外
+            Opacity = 0,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 12,
+                ShadowDepth = 2,
+                Opacity = 0.45,
+            },
+        };
+        _ghost.Child = new TextBlock
+        {
+            Text = name,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)),
+        };
+        _canvas.Children.Add(_ghost);
+        _canvas.Children.Add(_line);
+        AddVisualChild(_canvas);
+    }
+
+    protected override int VisualChildrenCount => 1;
+    protected override Visual GetVisualChild(int index) => _canvas;
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _canvas.Arrange(new Rect(new Point(0, 0), finalSize));
+        return finalSize;
+    }
+
+    /// <summary>幻影淡入并定位到指定点（窗口客户区坐标，跟随鼠标右下偏移 14,12）。</summary>
+    public void Show(Point at)
+    {
+        MoveTo(at);
+        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.95, TimeSpan.FromMilliseconds(140)));
+    }
+
+    public void MoveTo(Point at)
+    {
+        var tt = (TranslateTransform)_ghost.RenderTransform!;
+        tt.X = at.X + 14;
+        tt.Y = at.Y + 12;
+    }
+
+    /// <summary>在目标标签条上/下边缘画插入指示线（窗口客户区坐标）。</summary>
+    public void ShowLine(double x, double y, double width)
+    {
+        _line.Visibility = Visibility.Visible;
+        Canvas.SetLeft(_line, x);
+        Canvas.SetTop(_line, y);
+        _line.Width = width;
+    }
+
+    public void HideLine() => _line.Visibility = Visibility.Collapsed;
+
+    public void HideAll()
+    {
+        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(80)));
+        HideLine();
+    }
 }

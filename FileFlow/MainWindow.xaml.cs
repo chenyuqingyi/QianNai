@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -3755,6 +3756,7 @@ public partial class MainWindow : Window
 
     private string? _fenceDragName;
     private Point _fenceDragOrigin;
+    private FenceDragAdorner? _fenceDragFx;   // 拖拽动效层：跟随鼠标的组名幻影 + 插入指示线（1.57.3）
 
     /// <summary>判定事件源是否在围栏组头标签条内（把手/⇅/✕/组名区）——列表框选与行拖拽必须避开。</summary>
     internal static bool IsSourceWithinFenceHeader(object? originalSource)
@@ -3775,6 +3777,7 @@ public partial class MainWindow : Window
         _fenceDragName = name;
         _fenceDragOrigin = e.GetPosition(null);
         ((UIElement)sender).CaptureMouse();   // 光标离开把手后 MouseMove 仍送达（把手仅 ~20px 宽）
+        App.FolderLog("grip down: " + name);
         e.Handled = true;
     }
 
@@ -3795,11 +3798,55 @@ public partial class MainWindow : Window
         string name = _fenceDragName;
         _fenceDragName = null;
         src.ReleaseMouseCapture();
+        App.FolderLog("grip drag start: " + name);
         try
         {
-            DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
+            StartFenceDragFx(name);
+            src.GiveFeedback += FenceGrip_GiveFeedback;
+            try
+            {
+                DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
+                App.FolderLog("grip drag end: " + name);
+            }
+            finally
+            {
+                src.GiveFeedback -= FenceGrip_GiveFeedback;
+                EndFenceDragFx();
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            App.FolderLog("grip drag error: " + ex.Message);
+        }
+        e.Handled = true;
+    }
+
+    // ---- 拖拽动效：幻影跟随鼠标（GiveFeedback 驱动） + 目标插入位置指示线（DragOver 驱动） ----
+
+    private void StartFenceDragFx(string groupName)
+    {
+        if (RootGrid == null) return;
+        var layer = AdornerLayer.GetAdornerLayer(RootGrid);
+        if (layer == null) return;
+        if (_fenceDragFx != null) layer.Remove(_fenceDragFx);
+        _fenceDragFx = new FenceDragAdorner(RootGrid, groupName, GroupColorOf(groupName));
+        layer.Add(_fenceDragFx);
+        _fenceDragFx.Show(Mouse.PrimaryDevice.GetPosition(RootGrid));
+    }
+
+    private void EndFenceDragFx()
+    {
+        if (_fenceDragFx == null) return;
+        _fenceDragFx.HideAll();
+        if (RootGrid != null) AdornerLayer.GetAdornerLayer(RootGrid)?.Remove(_fenceDragFx);
+        _fenceDragFx = null;
+    }
+
+    private void FenceGrip_GiveFeedback(object sender, GiveFeedbackEventArgs e)
+    {
+        if (_fenceDragFx != null && RootGrid != null)
+            _fenceDragFx.MoveTo(Mouse.PrimaryDevice.GetPosition(RootGrid));
+        e.UseDefaultCursors = true;
         e.Handled = true;
     }
 
@@ -3812,16 +3859,29 @@ public partial class MainWindow : Window
         e.Effects = valid ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
         if (valid && sender is UIElement u2) u2.Opacity = 0.75;   // 高亮可放置目标
+        // 动效：目标组标签条上/下边缘画插入指示线（上半=之前，下半=之后）
+        if (valid && _fenceDragFx != null && sender is FrameworkElement fe && RootGrid != null)
+        {
+            try
+            {
+                var pt = fe.TransformToAncestor(RootGrid).Transform(new Point(0, 0));
+                bool below = e.GetPosition(fe).Y > fe.ActualHeight / 2;
+                _fenceDragFx.ShowLine(pt.X - 4, below ? pt.Y + fe.ActualHeight + 1 : pt.Y - 2, fe.ActualWidth + 8);
+            }
+            catch { }
+        }
     }
 
     private void FenceHeader_DragLeave(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
+        _fenceDragFx?.HideLine();
     }
 
     private void FenceHeader_Drop(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
+        _fenceDragFx?.HideLine();
         e.Handled = true;
         if (!e.Data.GetDataPresent("FenceGroupName")) return;
         string? dragName = e.Data.GetData("FenceGroupName") as string;
@@ -3840,6 +3900,7 @@ public partial class MainWindow : Window
         marks.Insert(insert, drag);
         SaveMarkGroups(_cwd, marks);
         Rebuild();
+        App.FolderLog("grip drop: " + dragName + " -> " + targetName + (dropBelow ? " (after)" : " (before)"));
     }
 
     private void FenceGroupSort_Click(object sender, RoutedEventArgs e)
