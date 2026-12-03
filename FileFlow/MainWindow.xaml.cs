@@ -3907,23 +3907,104 @@ public partial class MainWindow : Window
         App.FolderLog("grip drop: " + dragName + " -> " + targetName + (dropBelow ? " (after)" : " (before)"));
     }
 
-    private void FenceGroupSort_Click(object sender, RoutedEventArgs e)
+    // ---- 组内排序悬停菜单：鼠标悬停 ⇅ 弹出排序方式列表（当前项打勾），点选即应用 ----
+
+    private Popup? _sortMenu;
+    private string? _sortMenuGroup;
+    private DispatcherTimer? _sortMenuCloseTimer;
+
+    private void FenceSortBtn_MouseEnter(object sender, MouseEventArgs e)
     {
         string? name = FenceGroupNameFromSender(sender);
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name) || !HasMarkGroupNamed(name)) return;
+        CloseSortMenu();
+        _sortMenuGroup = name;
         var marks = MarkGroupsFor(_cwd);
         var g = marks.FirstOrDefault(x => x.Name == name);
-        if (g == null) return;
-        g.InnerSort = g.InnerSort switch
+        string current = g?.InnerSort ?? "";
+
+        var panel = new StackPanel();
+        foreach (var (mode, label) in new[] { ("", "默认（用户排序）"), ("name", "按名称"), ("size", "按大小"), ("modified", "按修改日期") })
         {
-            "" => "name",
-            "name" => "size",
-            "size" => "modified",
-            _ => "",
+            string mode1 = mode;
+            var item = new Button
+            {
+                Content = (current == mode ? "✓  " : "     ") + label,
+                Tag = mode1,
+                FontSize = 12,
+                Padding = new Thickness(10, 5, 14, 5),
+                Margin = new Thickness(1),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Foreground = (Brush)FindResource("TextBrush"),
+                FontWeight = current == mode ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            item.MouseEnter += (s, _) => CancelSortClose();   // 从 ⇅ 移入菜单：取消关闭计时
+            item.Click += (s, _) => { ApplyFenceInnerSort(name, mode1); CloseSortMenu(); };
+            panel.Children.Add(item);
+        }
+
+        var body = new Border
+        {
+            Background = (Brush)FindResource("Surface2Brush"),
+            BorderBrush = (Brush)FindResource("LineBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(4),
+            Child = panel,
         };
+        body.MouseLeave += (s, _) => ScheduleSortClose();
+
+        _sortMenu = new Popup
+        {
+            PlacementTarget = (UIElement)sender,
+            Placement = PlacementMode.Bottom,
+            HorizontalOffset = -4,
+            StaysOpen = true,          // 靠 MouseLeave 定时关闭，避免 Popup 捕获干扰
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = body,
+        };
+        _sortMenu.IsOpen = true;
+    }
+
+    private void FenceSortBtn_MouseLeave(object sender, MouseEventArgs e) => ScheduleSortClose();
+
+    private void ScheduleSortClose()
+    {
+        _sortMenuCloseTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _sortMenuCloseTimer.Tick -= SortCloseTick;
+        _sortMenuCloseTimer.Tick += SortCloseTick;
+        _sortMenuCloseTimer.Stop();
+        _sortMenuCloseTimer.Start();
+    }
+
+    private void SortCloseTick(object? sender, EventArgs e)
+    {
+        _sortMenuCloseTimer?.Stop();
+        CloseSortMenu();
+    }
+
+    private void CancelSortClose() => _sortMenuCloseTimer?.Stop();
+
+    private void CloseSortMenu()
+    {
+        if (_sortMenu != null) { _sortMenu.IsOpen = false; _sortMenu = null; }
+        _sortMenuGroup = null;
+        _sortMenuCloseTimer?.Stop();
+    }
+
+    private void ApplyFenceInnerSort(string groupName, string mode)
+    {
+        var marks = MarkGroupsFor(_cwd);
+        var g = marks.FirstOrDefault(x => x.Name == groupName);
+        if (g == null) return;
+        g.InnerSort = mode;
         SaveMarkGroups(_cwd, marks);
         Rebuild();
-        ShowToast("组内排序：" + g.InnerSort switch
+        ShowToast("组内排序：" + mode switch
         {
             "name" => "名称", "size" => "大小", "modified" => "修改日期", _ => "默认（用户排序）",
         });

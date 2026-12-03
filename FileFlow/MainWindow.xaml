@@ -109,8 +109,9 @@
                                                             VerticalAlignment="Center"
                                                             Visibility="{Binding Name, Converter={StaticResource MarkGroupBtnConv}}">
                                                     <Button Content="⇅" Style="{StaticResource FenceBtn}"
-                                                            Click="FenceGroupSort_Click"
-                                                            ToolTip="组内排序：默认 → 名称 → 大小 → 修改日期" />
+                                                            MouseEnter="FenceSortBtn_MouseEnter"
+                                                            MouseLeave="FenceSortBtn_MouseLeave"
+                                                            ToolTip="组内排序" />
                                                     <Button Content="✕" Style="{StaticResource FenceBtn}"
                                                             Click="FenceGroupRemove_Click" ToolTip="解除分组" />
                                                 </StackPanel>
