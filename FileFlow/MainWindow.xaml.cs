@@ -3756,7 +3756,8 @@ public partial class MainWindow : Window
 
     private string? _fenceDragName;
     private Point _fenceDragOrigin;
-    private FenceDragAdorner? _fenceDragFx;   // 拖拽动效层：跟随鼠标的组名幻影 + 插入指示线（1.57.3）
+    private FenceDragAdorner? _fenceDragFx;   // 拖拽动效层：跟随鼠标的整组快照幻影 + 插入指示线（1.57.3）
+    private GroupItem? _fenceDragSource;      // 被拖组的容器：幻影快照来源，拖拽期间降透明度表示"拿起"
 
     /// <summary>判定事件源是否在围栏组头标签条内（把手/⇅/✕/组名区）——列表框选与行拖拽必须避开。</summary>
     internal static bool IsSourceWithinFenceHeader(object? originalSource)
@@ -3776,6 +3777,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(name) || !HasMarkGroupNamed(name)) return;   // 散文件/系统分组无把手动作
         _fenceDragName = name;
         _fenceDragOrigin = e.GetPosition(null);
+        _fenceDragSource = FindAncestor<GroupItem>((DependencyObject)sender);   // 幻影快照来源
         ((UIElement)sender).CaptureMouse();   // 光标离开把手后 MouseMove 仍送达（把手仅 ~20px 宽）
         App.FolderLog("grip down: " + name);
         e.Handled = true;
@@ -3801,7 +3803,8 @@ public partial class MainWindow : Window
         App.FolderLog("grip drag start: " + name);
         try
         {
-            StartFenceDragFx(name);
+            StartFenceDragFx(name, _fenceDragSource);
+            if (_fenceDragSource != null) _fenceDragSource.Opacity = 0.4;   // 原组变暗 = 已被拿起
             src.GiveFeedback += FenceGrip_GiveFeedback;
             try
             {
@@ -3821,15 +3824,15 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // ---- 拖拽动效：幻影跟随鼠标（GiveFeedback 驱动） + 目标插入位置指示线（DragOver 驱动） ----
+    // ---- 拖拽动效：整组快照幻影跟随鼠标（GiveFeedback 驱动） + 目标插入位置指示线（DragOver 驱动） ----
 
-    private void StartFenceDragFx(string groupName)
+    private void StartFenceDragFx(string groupName, Visual? snapshot)
     {
         if (RootGrid == null) return;
         var layer = AdornerLayer.GetAdornerLayer(RootGrid);
         if (layer == null) return;
         if (_fenceDragFx != null) layer.Remove(_fenceDragFx);
-        _fenceDragFx = new FenceDragAdorner(RootGrid, groupName, GroupColorOf(groupName));
+        _fenceDragFx = new FenceDragAdorner(RootGrid, groupName, GroupColorOf(groupName), snapshot);
         layer.Add(_fenceDragFx);
         _fenceDragFx.Show(Mouse.PrimaryDevice.GetPosition(RootGrid));
     }
@@ -3840,6 +3843,7 @@ public partial class MainWindow : Window
         _fenceDragFx.HideAll();
         if (RootGrid != null) AdornerLayer.GetAdornerLayer(RootGrid)?.Remove(_fenceDragFx);
         _fenceDragFx = null;
+        if (_fenceDragSource != null) { _fenceDragSource.Opacity = 1.0; _fenceDragSource = null; }   // 归位
     }
 
     private void FenceGrip_GiveFeedback(object sender, GiveFeedbackEventArgs e)

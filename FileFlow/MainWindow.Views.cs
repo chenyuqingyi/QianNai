@@ -465,13 +465,15 @@ public sealed class MarkGroupActionConverter : IValueConverter
 }
 
 /// <summary>
-/// 拖拽标记分组时的动效层（挂窗口根 Grid）：跟随鼠标的组名胶囊幻影（组色底+淡入+阴影）
-/// + 目标组标签条上/下边缘的插入位置指示线。位置由 MainWindow 在 GiveFeedback / DragOver 中驱动。
+/// 拖拽标记分组时的动效层（挂窗口根 Grid）：跟随鼠标的**整组快照幻影**（VisualBrush 抓源组围栏，
+/// 半透明+组色边框+阴影+淡入）+ 目标组标签条上/下边缘的插入位置指示线。
+/// 位置由 MainWindow 在 GiveFeedback / DragOver 中驱动。
 /// </summary>
 internal sealed class FenceDragAdorner : Adorner
 {
     private readonly Canvas _canvas = new() { IsHitTestVisible = false };
     private readonly Border _ghost;
+    private readonly double _ghostWidth;
     private readonly System.Windows.Shapes.Rectangle _line = new()
     {
         Height = 3,
@@ -483,33 +485,58 @@ internal sealed class FenceDragAdorner : Adorner
         Visibility = Visibility.Collapsed,
     };
 
-    public FenceDragAdorner(UIElement adorned, string name, Brush color) : base(adorned)
+    public FenceDragAdorner(UIElement adorned, string name, Brush color, Visual? snapshot) : base(adorned)
     {
+        Brush bg;
+        double w = double.NaN, h = double.NaN;
+        if (snapshot is FrameworkElement fe && fe.ActualWidth > 10 && fe.ActualHeight > 10)
+        {
+            // 整组快照：所见即所拖（围栏边框 + 标签条 + 成员行）
+            bg = new VisualBrush(snapshot)
+            {
+                Stretch = Stretch.Uniform,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top,
+            };
+            w = fe.ActualWidth;
+            h = fe.ActualHeight;
+        }
+        else
+        {
+            bg = color;   // 无快照时退回组名胶囊
+        }
+
         _ghost = new Border
         {
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(12, 4, 12, 4),
-            Background = color,
+            CornerRadius = new CornerRadius(8),
+            Width = w,
+            Height = h,
+            Padding = snapshot == null ? new Thickness(12, 4, 12, 4) : new Thickness(0),
+            Background = bg,
             BorderBrush = color,
             BorderThickness = new Thickness(1.5),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            RenderTransform = new TranslateTransform(-200, -200),   // 显示前藏在窗口外
+            RenderTransform = new TranslateTransform(-4000, -4000),   // 显示前藏在窗口外
             Opacity = 0,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
-                BlurRadius = 12,
-                ShadowDepth = 2,
-                Opacity = 0.45,
+                BlurRadius = 14,
+                ShadowDepth = 3,
+                Opacity = 0.5,
             },
         };
-        _ghost.Child = new TextBlock
+        if (snapshot == null)
         {
-            Text = name,
-            FontWeight = FontWeights.SemiBold,
-            FontSize = 12,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)),
-        };
+            _ghost.Child = new TextBlock
+            {
+                Text = name,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)),
+            };
+        }
+        _ghostWidth = double.IsNaN(w) ? 0 : w;
         _canvas.Children.Add(_ghost);
         _canvas.Children.Add(_line);
         AddVisualChild(_canvas);
@@ -524,18 +551,18 @@ internal sealed class FenceDragAdorner : Adorner
         return finalSize;
     }
 
-    /// <summary>幻影淡入并定位到指定点（窗口客户区坐标，跟随鼠标右下偏移 14,12）。</summary>
+    /// <summary>幻影淡入并定位到指定点（窗口客户区坐标；光标近似"抓着组头"：水平居中、垂直上移 18px）。</summary>
     public void Show(Point at)
     {
         MoveTo(at);
-        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.95, TimeSpan.FromMilliseconds(140)));
+        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.78, TimeSpan.FromMilliseconds(140)));
     }
 
     public void MoveTo(Point at)
     {
         var tt = (TranslateTransform)_ghost.RenderTransform!;
-        tt.X = at.X + 14;
-        tt.Y = at.Y + 12;
+        tt.X = double.IsNaN(_ghostWidth) ? at.X + 14 : at.X - _ghostWidth / 2;
+        tt.Y = at.Y - 18;
     }
 
     /// <summary>在目标标签条上/下边缘画插入指示线（窗口客户区坐标）。</summary>
