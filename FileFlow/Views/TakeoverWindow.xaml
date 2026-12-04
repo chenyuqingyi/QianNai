@@ -129,6 +129,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -149,11 +150,21 @@
                           Width="13" Height="13" />
                 </Button>
 
-                <TextBox x:Name="AddressBox" Grid.Column="2" Style="{StaticResource Field}"
+                <Button Grid.Column="2" Style="{StaticResource GhostButton}"
+                        Height="28" Padding="9,0" Margin="6,0,0,0" Click="NewFolder_Click"
+                        ToolTip="在当前目录新建文件夹">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.FolderPlus}"
+                              Width="13" Height="13" />
+                        <TextBlock Text="新建文件夹" Margin="5,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <TextBox x:Name="AddressBox" Grid.Column="3" Style="{StaticResource Field}"
                          Margin="8,0,0,0" KeyDown="AddressBox_KeyDown"
                          ToolTip="输入路径后按 Enter 跳转" />
 
-                <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center"
+                <TextBlock x:Name="StatusText" Grid.Column="4" VerticalAlignment="Center"
                            Margin="10,0,0,0" FontSize="11" MaxWidth="250"
                            TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFaintBrush}" />

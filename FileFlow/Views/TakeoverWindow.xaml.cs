@@ -745,6 +745,34 @@ public partial class TakeoverWindow : Window
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => _ = NavigateAsync(_cwd);
 
+    /// <summary>在当前目录新建文件夹（命名与主窗口一致：新建文件夹 → 递增后缀），完成后刷新并选中。</summary>
+    private async void NewFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_cwd) || !Directory.Exists(_cwd))
+        {
+            SetStatus("当前位置不支持新建文件夹", true);
+            return;
+        }
+
+        string name = "新建文件夹";
+        int i = 2;
+        while (Directory.Exists(Path.Combine(_cwd, name)))
+            name = $"新建文件夹 ({i++})";
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(_cwd, name));
+        }
+        catch (Exception ex)
+        {
+            SetStatus("新建失败：" + ex.Message, true);
+            return;
+        }
+
+        await NavigateAsync(_cwd, name);
+        SetStatus($"已新建文件夹「{name}」");
+    }
+
     private void Confirm_Click(object sender, RoutedEventArgs e) => _ = ConfirmAsync();
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelAndClose();
