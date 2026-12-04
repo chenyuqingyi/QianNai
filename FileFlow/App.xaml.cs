@@ -96,12 +96,24 @@ public partial class App : Application
             }
         }
 
-        // 兜底：任何未处理异常都不让程序直接退出
+        // 全局异常状态落盘：任何未处理异常都写入 %TEMP%\ff_error.log（时间+类型+消息+完整堆栈），
+        // 便于把"集合通知报错"这类只弹一次框的问题事后定位；弹窗只给摘要。
         DispatcherUnhandledException += (_, args) =>
         {
-            MessageBox.Show("出了点小问题：\n\n" + args.Exception.Message,
+            LogError("dispatcher", args.Exception);
+            MessageBox.Show("出了点小问题：\n\n" + args.Exception.Message +
+                            "\n\n（详情已记录到 %TEMP%\\ff_error.log）",
                 "千奈资源管理喵", MessageBoxButton.OK, MessageBoxImage.Warning);
             args.Handled = true;
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            LogError("task", args.Exception);
+            args.SetObserved();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex) LogError("appdomain" + (args.IsTerminating ? "(terminating)" : ""), ex);
         };
 
         // 正常启动：手动创建主窗口（App.xaml 不再使用 StartupUri，避免命令行模式误建窗口）
@@ -112,6 +124,25 @@ public partial class App : Application
         if (firstInstance) StartOpenPathServer(win);
         win.Show();
         if (openPath != null) win.OpenPathFromShell(openPath);
+    }
+
+    /// <summary>异常状态落盘：%TEMP%\ff_error.log（追加；时间 + 来源 + 类型 + 消息 + 完整堆栈 + 内部异常）。</summary>
+    internal static void LogError(string source, Exception ex)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{source}] =====");
+            for (var e = ex; e != null; e = e.InnerException)
+            {
+                sb.AppendLine($"{e.GetType().FullName}: {e.Message}");
+                sb.AppendLine(e.StackTrace);
+                sb.AppendLine();
+            }
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "ff_error.log"), sb.ToString());
+            FolderLog("error logged: " + ex.GetType().Name + " " + ex.Message);
+        }
+        catch { /* 落盘失败不再抛出 */ }
     }
 
     /// <summary>启动器模式：已有实例就直接转发；没有实例才拉起 GUI，避免每次点击都新建进程。</summary>

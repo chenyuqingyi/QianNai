@@ -3301,6 +3301,9 @@ public partial class MainWindow : Window
     private void Rebuild(bool focusFirst = false)
     {
         var perfSw = System.Diagnostics.Stopwatch.StartNew();
+        // 悬停排序菜单的 PlacementTarget 是组头按钮——容器即将重建，先收起菜单，
+        // 避免 Popup 引用已销毁元素（集合通知/元素失效类报错的防御）
+        if (_sortMenu != null) CloseSortMenu();
         // 单栏模式下 ActivePane 必须回到左侧：右侧面板未加载时把它的空计数
         // 写到左栏，会出现「列表里有文件却提示这个文件夹是空的」。
         if (!_dualMode && ActiveTab.ActivePane != 0) ActiveTab.ActivePane = 0;
@@ -3885,6 +3888,9 @@ public partial class MainWindow : Window
     private void FenceHeader_Drop(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
+        // 先收动效层（含恢复源组透明度）再 Rebuild：VisualBrush 引用的 GroupItem
+        // 容器即将被重建，拖尾渲染会出现内容突变/元素失效
+        EndFenceDragFx();
         _fenceDragFx?.HideLine();
         e.Handled = true;
         if (!e.Data.GetDataPresent("FenceGroupName")) return;
@@ -3942,7 +3948,7 @@ public partial class MainWindow : Window
                 FontWeight = current == mode ? FontWeights.SemiBold : FontWeights.Normal,
             };
             item.MouseEnter += (s, _) => CancelSortClose();   // 从 ⇅ 移入菜单：取消关闭计时
-            item.Click += (s, _) => { ApplyFenceInnerSort(name, mode1); CloseSortMenu(); };
+            item.Click += (s, _) => { CloseSortMenu(); ApplyFenceInnerSort(name, mode1); };   // 先收菜单再 Rebuild
             panel.Children.Add(item);
         }
 
