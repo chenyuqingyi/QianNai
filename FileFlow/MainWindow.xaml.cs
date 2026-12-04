@@ -3760,9 +3760,10 @@ public partial class MainWindow : Window
 
     private string? _fenceDragName;
     private Point _fenceDragOrigin;
-    private FenceDragAdorner? _fenceDragFx;   // 拖拽动效层：跟随鼠标的整组快照幻影 + 插入指示线（1.57.3）
-    private GroupItem? _fenceDragSource;      // 被拖组的容器：幻影快照来源，拖拽期间降透明度表示"拿起"
-    private DispatcherTimer? _fenceDragTimer; // 幻影跟随驱动：OLE 模态循环里逐帧取鼠标位置（1.58.5）
+    private FenceDragGhostWindow? _fenceGhostWin;    // 整组快照幽灵：独立 Topmost 窗口，渲染一次后靠系统移动跟随（1.58.6）
+    private FenceDragLineWindow? _fenceLineWin;      // 插入位置指示线：同上
+    private GroupItem? _fenceDragSource;             // 被拖组的容器：幻影快照来源，拖拽期间降透明度表示"拿起"
+    private DispatcherTimer? _fenceDragTimer;        // 幽灵跟随驱动：OLE 模态循环里逐帧取鼠标位置
 
     /// <summary>判定事件源是否在围栏组头标签条内（把手/⇅/✕/组名区）——列表框选与行拖拽必须避开。</summary>
     internal static bool IsSourceWithinFenceHeader(object? originalSource)
@@ -3810,7 +3811,6 @@ public partial class MainWindow : Window
         {
             StartFenceDragFx(name, _fenceDragSource);
             if (_fenceDragSource != null) _fenceDragSource.Opacity = 0.4;   // 原组变暗 = 已被拿起
-            src.GiveFeedback += FenceGrip_GiveFeedback;
             try
             {
                 DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
@@ -3818,7 +3818,6 @@ public partial class MainWindow : Window
             }
             finally
             {
-                src.GiveFeedback -= FenceGrip_GiveFeedback;
                 EndFenceDragFx();
             }
         }
@@ -3829,33 +3828,31 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // ---- 拖拽动效：整组快照幻影跟随鼠标（DispatcherTimer 逐帧驱动） + 目标插入位置指示线（DragOver 驱动） ----
+    // ---- 拖拽动效：整组快照幽灵 + 插入指示线 = 独立 Topmost 透明窗口 ----
+    // 为什么不用主窗口内的 Adorner：OLE 拖拽模态循环期间主窗口的 WPF 渲染更新不生效
+    // （fx: created 证明动效层已创建，但画面不动）。独立窗口内容渲染一次后固定，
+    // 跟随只靠系统级窗口移动（Left/Top 赋值 = SetWindowPos），与渲染层无关。
 
     private void StartFenceDragFx(string groupName, Visual? snapshot)
     {
-        if (RootGrid == null) return;
-        var layer = AdornerLayer.GetAdornerLayer(RootGrid);
-        if (layer == null)
-        {
-            App.FolderLog("fx: no adorner layer!");
-            return;
-        }
-        if (_fenceDragFx != null) layer.Remove(_fenceDragFx);
-        _fenceDragFx = new FenceDragAdorner(RootGrid, groupName, GroupColorOf(groupName), snapshot);
-        layer.Add(_fenceDragFx);
-        var at = Mouse.PrimaryDevice.GetPosition(RootGrid);
-        _fenceDragFx.Show(at);
-        App.FolderLog($"fx: created group={groupName} snapW={(snapshot as FrameworkElement)?.ActualWidth ?? 0} " +
-                      $"snapH={(snapshot as FrameworkElement)?.ActualHeight ?? 0} at={at.X:F0},{at.Y:F0}");
+        EndFenceDragFx();   // 幂等清理
+        var mouse = Mouse.PrimaryDevice.GetPosition(null);          // 相对主窗口（DIP）
+        double sx = Left + mouse.X, sy = Top + mouse.Y;             // 屏幕 DIP 坐标
 
-        // 跟随驱动：OLE 拖拽模态循环会泵 Dispatcher 消息，33ms 定时逐帧跟随鼠标
-        // （GiveFeedback 作为备用通道保留；Drop 已证明模态循环内事件照常触发）
+        _fenceGhostWin = new FenceDragGhostWindow(groupName, GroupColorOf(groupName), snapshot);
+        _fenceGhostWin.Show();
+        _fenceGhostWin.MoveTo(sx, sy);
+        App.FolderLog($"fx: ghost shown group={groupName} snapW={(snapshot as FrameworkElement)?.ActualWidth ?? 0} " +
+                      $"snapH={(snapshot as FrameworkElement)?.ActualHeight ?? 0} at={sx:F0},{sy:F0}");
+
+        // 跟随驱动：33ms 逐帧取鼠标位置，靠系统级窗口移动跟随（模态循环内 Dispatcher 消息照常泵送）
         _fenceDragTimer?.Stop();
         _fenceDragTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         _fenceDragTimer.Tick += (_, _) =>
         {
-            if (_fenceDragFx == null) { _fenceDragTimer?.Stop(); return; }
-            _fenceDragFx.MoveTo(Mouse.PrimaryDevice.GetPosition(RootGrid));
+            if (_fenceGhostWin == null) { _fenceDragTimer?.Stop(); return; }
+            var m = Mouse.PrimaryDevice.GetPosition(null);
+            _fenceGhostWin.MoveTo(Left + m.X, Top + m.Y);
         };
         _fenceDragTimer.Start();
     }
@@ -3864,19 +3861,9 @@ public partial class MainWindow : Window
     {
         _fenceDragTimer?.Stop();
         _fenceDragTimer = null;
-        if (_fenceDragFx == null) return;
-        _fenceDragFx.HideAll();
-        if (RootGrid != null) AdornerLayer.GetAdornerLayer(RootGrid)?.Remove(_fenceDragFx);
-        _fenceDragFx = null;
+        if (_fenceGhostWin != null) { _fenceGhostWin.Close(); _fenceGhostWin = null; }
+        if (_fenceLineWin != null) { _fenceLineWin.Close(); _fenceLineWin = null; }
         if (_fenceDragSource != null) { _fenceDragSource.Opacity = 1.0; _fenceDragSource = null; }   // 归位
-    }
-
-    private void FenceGrip_GiveFeedback(object sender, GiveFeedbackEventArgs e)
-    {
-        if (_fenceDragFx != null && RootGrid != null)
-            _fenceDragFx.MoveTo(Mouse.PrimaryDevice.GetPosition(RootGrid));
-        e.UseDefaultCursors = true;
-        e.Handled = true;
     }
 
     private void FenceHeader_DragOver(object sender, DragEventArgs e)
@@ -3889,13 +3876,19 @@ public partial class MainWindow : Window
         e.Handled = true;
         if (valid && sender is UIElement u2) u2.Opacity = 0.75;   // 高亮可放置目标
         // 动效：目标组标签条上/下边缘画插入指示线（上半=之前，下半=之后）
-        if (valid && _fenceDragFx != null && sender is FrameworkElement fe && RootGrid != null)
+        if (valid && sender is FrameworkElement fe)
         {
             try
             {
-                var pt = fe.TransformToAncestor(RootGrid).Transform(new Point(0, 0));
+                var origin = fe.TransformToAncestor(this).Transform(new Point(0, 0));   // 主窗口 DIP 坐标
                 bool below = e.GetPosition(fe).Y > fe.ActualHeight / 2;
-                _fenceDragFx.ShowLine(pt.X - 4, below ? pt.Y + fe.ActualHeight + 1 : pt.Y - 2, fe.ActualWidth + 8);
+                double y = below ? origin.Y + fe.ActualHeight + 1 : origin.Y - 2;
+                if (_fenceLineWin == null)
+                {
+                    _fenceLineWin = new FenceDragLineWindow();
+                    _fenceLineWin.Show();
+                }
+                _fenceLineWin.MoveTo(Left + origin.X - 4, Top + y, fe.ActualWidth + 8);
             }
             catch { }
         }
@@ -3904,16 +3897,15 @@ public partial class MainWindow : Window
     private void FenceHeader_DragLeave(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
-        _fenceDragFx?.HideLine();
+        _fenceLineWin?.Close();
+        _fenceLineWin = null;
     }
 
     private void FenceHeader_Drop(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
-        // 先收动效层（含恢复源组透明度）再 Rebuild：VisualBrush 引用的 GroupItem
-        // 容器即将被重建，拖尾渲染会出现内容突变/元素失效
+        // 先收动效层（含恢复源组透明度）再 Rebuild：被拖组容器即将被重建
         EndFenceDragFx();
-        _fenceDragFx?.HideLine();
         e.Handled = true;
         if (!e.Data.GetDataPresent("FenceGroupName")) return;
         string? dragName = e.Data.GetData("FenceGroupName") as string;

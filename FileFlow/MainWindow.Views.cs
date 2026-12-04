@@ -465,120 +465,107 @@ public sealed class MarkGroupActionConverter : IValueConverter
 }
 
 /// <summary>
-/// 拖拽标记分组时的动效层（挂窗口根 Grid）：跟随鼠标的**整组快照幻影**（VisualBrush 抓源组围栏，
-/// 半透明+组色边框+阴影+淡入）+ 目标组标签条上/下边缘的插入位置指示线。
-/// 位置由 MainWindow 在 GiveFeedback / DragOver 中驱动。
+/// 拖拽标记分组的动效层 = 两个独立 Topmost 透明窗口：
+/// ① 整组快照幽灵（VisualBrush 渲染一次，之后只靠系统级窗口移动跟随鼠标）；
+/// ② 插入位置指示线（白色 3px 圆头线）。
+/// 为什么不用主窗口内的 Adorner：OLE 拖拽模态循环期间主窗口的 WPF 渲染更新不生效
+/// （Adorner 创建成功但画面不动）；独立窗口移动是纯系统操作，与渲染层无关。
 /// </summary>
-internal sealed class FenceDragAdorner : Adorner
+internal sealed class FenceDragGhostWindow : Window
 {
-    private readonly Canvas _canvas = new() { IsHitTestVisible = false };
-    private readonly Border _ghost;
-    private readonly double _ghostWidth;
-    private readonly System.Windows.Shapes.Rectangle _line = new()
-    {
-        Height = 3,
-        RadiusX = 1.5,
-        RadiusY = 1.5,
-        Fill = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
-        HorizontalAlignment = HorizontalAlignment.Left,
-        VerticalAlignment = VerticalAlignment.Top,
-        Visibility = Visibility.Collapsed,
-    };
+    private readonly double _w;
 
-    public FenceDragAdorner(UIElement adorned, string name, Brush color, Visual? snapshot) : base(adorned)
+    public FenceDragGhostWindow(string name, Brush color, Visual? snapshot)
     {
-        Brush bg;
-        double w = double.NaN, h = double.NaN;
+        AllowsTransparency = true;
+        WindowStyle = WindowStyle.None;
+        Background = System.Windows.Media.Brushes.Transparent;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        Topmost = true;
+        IsHitTestVisible = false;
+        SizeToContent = SizeToContent.Manual;
+
         if (snapshot is FrameworkElement fe && fe.ActualWidth > 10 && fe.ActualHeight > 10)
         {
-            // 整组快照：所见即所拖（围栏边框 + 标签条 + 成员行）
-            bg = new VisualBrush(snapshot)
+            _w = fe.ActualWidth + 3;
+            Width = _w;
+            Height = fe.ActualHeight + 3;
+            Content = new Border
             {
-                Stretch = Stretch.Uniform,
-                AlignmentX = AlignmentX.Left,
-                AlignmentY = AlignmentY.Top,
+                CornerRadius = new CornerRadius(8),
+                Background = new VisualBrush(snapshot)
+                {
+                    Stretch = Stretch.Uniform,
+                    AlignmentX = AlignmentX.Left,
+                    AlignmentY = AlignmentY.Top,
+                },
+                BorderBrush = color,
+                BorderThickness = new Thickness(1.5),
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    BlurRadius = 14, ShadowDepth = 3, Opacity = 0.5,
+                },
             };
-            w = fe.ActualWidth;
-            h = fe.ActualHeight;
         }
         else
         {
-            bg = color;   // 无快照时退回组名胶囊
-        }
-
-        _ghost = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            Width = w,
-            Height = h,
-            Padding = snapshot == null ? new Thickness(12, 4, 12, 4) : new Thickness(0),
-            Background = bg,
-            BorderBrush = color,
-            BorderThickness = new Thickness(1.5),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            RenderTransform = new TranslateTransform(-4000, -4000),   // 显示前藏在窗口外
-            Opacity = 0,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            // 无快照时退回组名胶囊
+            SizeToContent = SizeToContent.WidthAndHeight;
+            Content = new Border
             {
-                BlurRadius = 14,
-                ShadowDepth = 3,
-                Opacity = 0.5,
-            },
-        };
-        if (snapshot == null)
-        {
-            _ghost.Child = new TextBlock
-            {
-                Text = name,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12, 4, 12, 4),
+                Background = color,
+                BorderBrush = color,
+                BorderThickness = new Thickness(1.5),
+                Child = new TextBlock
+                {
+                    Text = name,
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x14, 0x18)),
+                },
             };
         }
-        _ghostWidth = double.IsNaN(w) ? 0 : w;
-        _canvas.Children.Add(_ghost);
-        _canvas.Children.Add(_line);
-        AddVisualChild(_canvas);
     }
 
-    protected override int VisualChildrenCount => 1;
-    protected override Visual GetVisualChild(int index) => _canvas;
-
-    protected override Size ArrangeOverride(Size finalSize)
+    /// <summary>跟随鼠标（屏幕 DIP 坐标；光标近似"抓着组头"：水平居中、垂直上移 18px）。</summary>
+    public void MoveTo(double x, double y)
     {
-        _canvas.Arrange(new Rect(new Point(0, 0), finalSize));
-        return finalSize;
+        if (double.IsNaN(_w) || _w <= 0) { Left = x + 14; Top = y + 12; return; }
+        Left = x - _w / 2;
+        Top = y - 18;
+    }
+}
+
+/// <summary>拖拽插入位置指示线：白色 3px 圆头横线（独立 Topmost 窗口）。</summary>
+internal sealed class FenceDragLineWindow : Window
+{
+    public FenceDragLineWindow()
+    {
+        AllowsTransparency = true;
+        WindowStyle = WindowStyle.None;
+        Background = System.Windows.Media.Brushes.Transparent;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        Topmost = true;
+        IsHitTestVisible = false;
+        SizeToContent = SizeToContent.Manual;
+        Width = 300;
+        Height = 3;
+        Content = new System.Windows.Shapes.Rectangle
+        {
+            RadiusX = 1.5,
+            RadiusY = 1.5,
+            Fill = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
+        };
     }
 
-    /// <summary>幻影淡入并定位到指定点（窗口客户区坐标；光标近似"抓着组头"：水平居中、垂直上移 18px）。</summary>
-    public void Show(Point at)
+    public void MoveTo(double x, double y, double width)
     {
-        MoveTo(at);
-        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.78, TimeSpan.FromMilliseconds(140)));
-    }
-
-    public void MoveTo(Point at)
-    {
-        var tt = (TranslateTransform)_ghost.RenderTransform!;
-        tt.X = double.IsNaN(_ghostWidth) ? at.X + 14 : at.X - _ghostWidth / 2;
-        tt.Y = at.Y - 18;
-    }
-
-    /// <summary>在目标标签条上/下边缘画插入指示线（窗口客户区坐标）。</summary>
-    public void ShowLine(double x, double y, double width)
-    {
-        _line.Visibility = Visibility.Visible;
-        Canvas.SetLeft(_line, x);
-        Canvas.SetTop(_line, y);
-        _line.Width = width;
-    }
-
-    public void HideLine() => _line.Visibility = Visibility.Collapsed;
-
-    public void HideAll()
-    {
-        _ghost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(80)));
-        HideLine();
+        Left = x;
+        Top = y;
+        Width = width;
     }
 }
