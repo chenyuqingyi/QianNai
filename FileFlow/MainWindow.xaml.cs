@@ -3762,6 +3762,7 @@ public partial class MainWindow : Window
     private Point _fenceDragOrigin;
     private FenceDragAdorner? _fenceDragFx;   // 拖拽动效层：跟随鼠标的整组快照幻影 + 插入指示线（1.57.3）
     private GroupItem? _fenceDragSource;      // 被拖组的容器：幻影快照来源，拖拽期间降透明度表示"拿起"
+    private DispatcherTimer? _fenceDragTimer; // 幻影跟随驱动：OLE 模态循环里逐帧取鼠标位置（1.58.5）
 
     /// <summary>判定事件源是否在围栏组头标签条内（把手/⇅/✕/组名区）——列表框选与行拖拽必须避开。</summary>
     internal static bool IsSourceWithinFenceHeader(object? originalSource)
@@ -3828,21 +3829,41 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    // ---- 拖拽动效：整组快照幻影跟随鼠标（GiveFeedback 驱动） + 目标插入位置指示线（DragOver 驱动） ----
+    // ---- 拖拽动效：整组快照幻影跟随鼠标（DispatcherTimer 逐帧驱动） + 目标插入位置指示线（DragOver 驱动） ----
 
     private void StartFenceDragFx(string groupName, Visual? snapshot)
     {
         if (RootGrid == null) return;
         var layer = AdornerLayer.GetAdornerLayer(RootGrid);
-        if (layer == null) return;
+        if (layer == null)
+        {
+            App.FolderLog("fx: no adorner layer!");
+            return;
+        }
         if (_fenceDragFx != null) layer.Remove(_fenceDragFx);
         _fenceDragFx = new FenceDragAdorner(RootGrid, groupName, GroupColorOf(groupName), snapshot);
         layer.Add(_fenceDragFx);
-        _fenceDragFx.Show(Mouse.PrimaryDevice.GetPosition(RootGrid));
+        var at = Mouse.PrimaryDevice.GetPosition(RootGrid);
+        _fenceDragFx.Show(at);
+        App.FolderLog($"fx: created group={groupName} snapW={(snapshot as FrameworkElement)?.ActualWidth ?? 0} " +
+                      $"snapH={(snapshot as FrameworkElement)?.ActualHeight ?? 0} at={at.X:F0},{at.Y:F0}");
+
+        // 跟随驱动：OLE 拖拽模态循环会泵 Dispatcher 消息，33ms 定时逐帧跟随鼠标
+        // （GiveFeedback 作为备用通道保留；Drop 已证明模态循环内事件照常触发）
+        _fenceDragTimer?.Stop();
+        _fenceDragTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        _fenceDragTimer.Tick += (_, _) =>
+        {
+            if (_fenceDragFx == null) { _fenceDragTimer?.Stop(); return; }
+            _fenceDragFx.MoveTo(Mouse.PrimaryDevice.GetPosition(RootGrid));
+        };
+        _fenceDragTimer.Start();
     }
 
     private void EndFenceDragFx()
     {
+        _fenceDragTimer?.Stop();
+        _fenceDragTimer = null;
         if (_fenceDragFx == null) return;
         _fenceDragFx.HideAll();
         if (RootGrid != null) AdornerLayer.GetAdornerLayer(RootGrid)?.Remove(_fenceDragFx);
