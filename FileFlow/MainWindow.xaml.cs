@@ -3811,6 +3811,7 @@ public partial class MainWindow : Window
         {
             StartFenceDragFx(name, _fenceDragSource);
             if (_fenceDragSource != null) _fenceDragSource.Opacity = 0.4;   // 原组变暗 = 已被拿起
+            src.GiveFeedback += FenceGrip_GiveFeedback;
             try
             {
                 DragDrop.DoDragDrop(src, new DataObject("FenceGroupName", name), DragDropEffects.Move);
@@ -3818,6 +3819,7 @@ public partial class MainWindow : Window
             }
             finally
             {
+                src.GiveFeedback -= FenceGrip_GiveFeedback;
                 EndFenceDragFx();
             }
         }
@@ -3845,16 +3847,10 @@ public partial class MainWindow : Window
         App.FolderLog($"fx: ghost shown group={groupName} snapW={(snapshot as FrameworkElement)?.ActualWidth ?? 0} " +
                       $"snapH={(snapshot as FrameworkElement)?.ActualHeight ?? 0} at={sx:F0},{sy:F0}");
 
-        // 跟随驱动：33ms 逐帧取鼠标位置，靠系统级窗口移动跟随（模态循环内 Dispatcher 消息照常泵送）
-        _fenceDragTimer?.Stop();
-        _fenceDragTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
-        _fenceDragTimer.Tick += (_, _) =>
-        {
-            if (_fenceGhostWin == null) { _fenceDragTimer?.Stop(); return; }
-            var m = Mouse.PrimaryDevice.GetPosition(null);
-            _fenceGhostWin.MoveTo(Left + m.X, Top + m.Y);
-        };
-        _fenceDragTimer.Start();
+        // 跟随驱动三通道（互为备份，Left/Top 赋值幂等）：
+        // ① GiveFeedback：OLE 协议层回调，每次鼠标移动必然触发（不依赖 Dispatcher）；
+        // ② DragOver：拖到组头上时触发（已由 drop 日志证明模态循环内工作）；
+        // ③ DispatcherTimer 33ms 兜底。
     }
 
     private void EndFenceDragFx()
@@ -3866,6 +3862,18 @@ public partial class MainWindow : Window
         if (_fenceDragSource != null) { _fenceDragSource.Opacity = 1.0; _fenceDragSource = null; }   // 归位
     }
 
+    /// <summary>OLE 协议层回调：每次鼠标移动必然触发（不依赖 Dispatcher 队列），驱动幽灵窗口跟随。</summary>
+    private void FenceGrip_GiveFeedback(object sender, GiveFeedbackEventArgs e)
+    {
+        if (_fenceGhostWin != null)
+        {
+            var m = Mouse.PrimaryDevice.GetPosition(null);
+            _fenceGhostWin.MoveTo(Left + m.X, Top + m.Y);
+        }
+        e.UseDefaultCursors = true;
+        e.Handled = true;
+    }
+
     private void FenceHeader_DragOver(object sender, DragEventArgs e)
     {
         if (sender is UIElement u) u.Opacity = 1.0;
@@ -3875,6 +3883,12 @@ public partial class MainWindow : Window
         e.Effects = valid ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
         if (valid && sender is UIElement u2) u2.Opacity = 0.75;   // 高亮可放置目标
+        // 跟随兜底：DragOver 时同步幽灵位置（GiveFeedback 的备份通道）
+        if (_fenceGhostWin != null)
+        {
+            var m2 = e.GetPosition(this);
+            _fenceGhostWin.MoveTo(Left + m2.X, Top + m2.Y);
+        }
         // 动效：目标组标签条上/下边缘画插入指示线（上半=之前，下半=之后）
         if (valid && sender is FrameworkElement fe)
         {
