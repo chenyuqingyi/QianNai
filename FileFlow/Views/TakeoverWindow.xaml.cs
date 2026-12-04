@@ -230,9 +230,9 @@ public partial class TakeoverWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
             },
             Style = (Style)FindResource("SideItemButton"),
-            Height = 28,
+            Height = 32,
             HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(8, 0, 8, 0),
+            Padding = new Thickness(10, 0, 10, 0),
             ToolTip = path,
         };
         btn.Tag = path;

@@ -24,6 +24,19 @@ public partial class MainWindow
     {
         if (_state.TakeoverDialogs) StartTakeover();
         else StopTakeover();
+
+        // UI 调试演示入口：--dlg-demo 或 FF_DLG_DEMO=1 时直接弹出一个接管窗口（不回填，仅看界面）
+        if (Environment.GetEnvironmentVariable("FF_DLG_DEMO") == "1"
+            || Environment.GetCommandLineArgs().Any(a => a.Equals("--dlg-demo", StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = Task.Delay(600).ContinueWith(_ => Dispatcher.InvokeAsync(() =>
+                OnTakeoverRequested(new TakeoverRequest
+                {
+                    Kind = TakeoverKind.File,
+                    Title = "打开",
+                    InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                })));
+        }
     }
 
     /// <summary>设置里开关调用：让其他程序「打开文件夹」时切到本程序。</summary>

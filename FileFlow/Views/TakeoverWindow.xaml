@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="选择文件"
-        Width="920" Height="600" MinWidth="720" MinHeight="470"
+        Width="1040" Height="680" MinWidth="780" MinHeight="520"
         WindowStyle="None" WindowStartupLocation="Manual"
         ShowInTaskbar="True" Topmost="True"
         Background="{DynamicResource SurfaceBrush}"
@@ -14,15 +14,34 @@
         PreviewKeyDown="Window_PreviewKeyDown">
 
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="40" ResizeBorderThickness="6"
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
+        <!-- Files 风格：本窗口专属的更宽松尺寸（不影响主窗口的共享样式） -->
+        <Style x:Key="TkGhost" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="12.5" />
+        </Style>
+        <Style x:Key="TkPrimary" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="20,0" />
+        </Style>
+        <Style x:Key="TkField" TargetType="TextBox" BasedOn="{StaticResource Field}">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="10,0" />
+        </Style>
+        <Style x:Key="TkTypeButton" TargetType="Button" BasedOn="{StaticResource TypeButton}">
+            <Setter Property="Height" Value="32" />
+        </Style>
+
         <!-- 文件行 -->
         <Style x:Key="TkRow" TargetType="ListViewItem">
-            <Setter Property="Height" Value="30" />
+            <Setter Property="Height" Value="34" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="FontSize" Value="12.5" />
@@ -103,19 +122,19 @@
 
             <!-- ==================== 标题栏 ==================== -->
             <Grid Grid.Row="0" Background="{DynamicResource Surface2Brush}">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Image Source="/assets/fileflow.ico" Width="16" Height="16" />
-                    <TextBlock x:Name="TitleText" Text="选择文件" Margin="8,0,0,0"
-                               FontWeight="SemiBold" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                    <Image Source="/assets/fileflow.ico" Width="17" Height="17" />
+                    <TextBlock x:Name="TitleText" Text="选择文件" Margin="9,0,0,0"
+                               FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" MaxWidth="460" />
                     <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="4"
-                            Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="已接管系统对话框" FontSize="10"
+                            Padding="7,1.5" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="已接管系统对话框" FontSize="10.5"
                                    Foreground="{DynamicResource AccentBrush}" />
                     </Border>
                 </StackPanel>
 
-                <Button Style="{StaticResource CaptionCloseButton}" Height="40"
+                <Button Style="{StaticResource CaptionCloseButton}" Height="44"
                         HorizontalAlignment="Right" Click="Close_Click"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True"
                         ToolTip="取消并关闭原对话框">
@@ -125,7 +144,7 @@
             </Grid>
 
             <!-- ==================== 工具栏 ==================== -->
-            <Grid Grid.Row="1" Margin="12,10,12,8">
+            <Grid Grid.Row="1" Margin="14,12,14,10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -134,48 +153,48 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Button x:Name="UpBtn" Grid.Column="0" Style="{StaticResource GhostButton}"
-                        Height="28" Padding="9,0" Click="Up_Click" ToolTip="上一级 (Backspace)">
+                <Button x:Name="UpBtn" Grid.Column="0" Style="{StaticResource TkGhost}"
+                        Padding="10,0" Click="Up_Click" ToolTip="上一级 (Backspace)">
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Up}"
                               Width="13" Height="13" />
-                        <TextBlock Text="上一级" Margin="5,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="上一级" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
 
-                <Button Grid.Column="1" Style="{StaticResource GhostButton}"
-                        Height="28" Padding="9,0" Margin="6,0,0,0" Click="Refresh_Click"
+                <Button Grid.Column="1" Style="{StaticResource TkGhost}"
+                        Padding="10,0" Margin="8,0,0,0" Click="Refresh_Click"
                         ToolTip="刷新 (F5)">
                     <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Refresh}"
                           Width="13" Height="13" />
                 </Button>
 
-                <Button Grid.Column="2" Style="{StaticResource GhostButton}"
-                        Height="28" Padding="9,0" Margin="6,0,0,0" Click="NewFolder_Click"
+                <Button Grid.Column="2" Style="{StaticResource TkGhost}"
+                        Padding="10,0" Margin="8,0,0,0" Click="NewFolder_Click"
                         ToolTip="在当前目录新建文件夹">
                     <StackPanel Orientation="Horizontal">
                         <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.FolderPlus}"
                               Width="13" Height="13" />
-                        <TextBlock Text="新建文件夹" Margin="5,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="新建文件夹" Margin="6,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
 
-                <TextBox x:Name="AddressBox" Grid.Column="3" Style="{StaticResource Field}"
-                         Margin="8,0,0,0" KeyDown="AddressBox_KeyDown"
+                <TextBox x:Name="AddressBox" Grid.Column="3" Style="{StaticResource TkField}"
+                         Margin="10,0,0,0" KeyDown="AddressBox_KeyDown"
                          ToolTip="输入路径后按 Enter 跳转" />
 
                 <TextBlock x:Name="StatusText" Grid.Column="4" VerticalAlignment="Center"
-                           Margin="10,0,0,0" FontSize="11" MaxWidth="250"
+                           Margin="12,0,0,0" FontSize="11.5" MaxWidth="250"
                            TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFaintBrush}" />
             </Grid>
 
             <!-- ==================== 主体：快速位置 + 文件列表 + 预览 ==================== -->
-            <Grid Grid.Row="2" Margin="12,0,12,8">
+            <Grid Grid.Row="2" Margin="14,0,14,10">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="176" />
+                    <ColumnDefinition Width="188" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="222" />
+                    <ColumnDefinition Width="236" />
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" Background="{DynamicResource Surface2Brush}"
@@ -251,7 +270,7 @@
             <!-- ==================== 底部：文件名 + 文件类型 + 按钮 ==================== -->
             <Border Grid.Row="3" Background="{DynamicResource Surface2Brush}"
                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0"
-                    Padding="12,10">
+                    Padding="14,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -265,24 +284,24 @@
                         </Grid.RowDefinitions>
 
                         <StackPanel x:Name="FileNameGroup" Grid.Row="0" Orientation="Horizontal"
-                                    Margin="0,0,0,7">
-                            <TextBlock Text="文件名:" Width="64" VerticalAlignment="Center"
+                                    Margin="0,0,0,8">
+                            <TextBlock Text="文件名:" Width="66" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextDimBrush}" />
-                            <TextBox x:Name="FileNameBox" Style="{StaticResource Field}"
-                                     Width="400" HorizontalAlignment="Left"
+                            <TextBox x:Name="FileNameBox" Style="{StaticResource TkField}"
+                                     Width="430" HorizontalAlignment="Left"
                                      KeyDown="FileNameBox_KeyDown"
                                      ToolTip="可输入文件名或完整路径，按 Enter 确认" />
                         </StackPanel>
 
                         <StackPanel x:Name="FileTypeGroup" Grid.Row="1" Orientation="Horizontal">
-                            <TextBlock Text="文件类型:" Width="64" VerticalAlignment="Center"
+                            <TextBlock Text="文件类型:" Width="66" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextDimBrush}" />
-                            <Button x:Name="FileTypeBtn" Style="{StaticResource TypeButton}"
-                                    Width="400" HorizontalContentAlignment="Left"
+                            <Button x:Name="FileTypeBtn" Style="{StaticResource TkTypeButton}"
+                                    Width="430" HorizontalContentAlignment="Left"
                                     Click="FileTypeBtn_Click" ToolTip="按类型筛选列表">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock x:Name="FileTypeText" VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis" MaxWidth="340" />
+                                               TextTrimming="CharacterEllipsis" MaxWidth="360" />
                                     <Path Style="{StaticResource BtnIcon}"
                                           Data="{StaticResource Ico.ChevronDown}"
                                           Width="11" Height="11" Margin="8,0,0,0"
@@ -293,10 +312,10 @@
                     </Grid>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="CancelBtn" Content="取消" Style="{StaticResource GhostButton}"
-                                Height="30" MinWidth="78" Click="Cancel_Click" />
-                        <Button x:Name="ConfirmBtn" Content="打开" Style="{StaticResource PrimaryButton}"
-                                Height="30" MinWidth="96" Margin="8,0,0,0" Click="Confirm_Click" />
+                        <Button x:Name="CancelBtn" Content="取消" Style="{StaticResource TkGhost}"
+                                MinWidth="88" Margin="0,0,10,0" Click="Cancel_Click" />
+                        <Button x:Name="ConfirmBtn" Content="打开" Style="{StaticResource TkPrimary}"
+                                MinWidth="110" Click="Confirm_Click" />
                     </StackPanel>
                 </Grid>
             </Border>
