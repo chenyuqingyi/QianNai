@@ -170,11 +170,12 @@
                            Foreground="{DynamicResource TextFaintBrush}" />
             </Grid>
 
-            <!-- ==================== 主体：快速位置 + 文件列表 ==================== -->
+            <!-- ==================== 主体：快速位置 + 文件列表 + 预览 ==================== -->
             <Grid Grid.Row="2" Margin="12,0,12,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="176" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="222" />
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" Background="{DynamicResource Surface2Brush}"
@@ -216,6 +217,35 @@
                                FontSize="12" Visibility="Collapsed" IsHitTestVisible="False"
                                Foreground="{DynamicResource TextFaintBrush}" />
                 </Grid>
+
+                <!-- 预览面板：选中图片显示，滚轮缩放，双击复位 -->
+                <Border Grid.Column="2" Margin="8,0,0,0" Background="{DynamicResource Surface2Brush}"
+                        BorderBrush="{DynamicResource LineSoftBrush}" BorderThickness="1" CornerRadius="8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="PreviewName" Grid.Row="0" Margin="10,8,10,6"
+                                   FontSize="11.5" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextDimBrush}" />
+                        <ScrollViewer x:Name="PreviewScroll" Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      Background="Transparent">
+                            <Image x:Name="PreviewImage" Stretch="Uniform"
+                                   PreviewMouseWheel="PreviewImage_MouseWheel"
+                                   MouseLeftButtonDown="PreviewImage_MouseDown"
+                                   Cursor="Hand" Visibility="Collapsed"
+                                   Margin="6,0,6,6"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="PreviewEmpty" Grid.Row="1" Text="选中文件可预览&#x0a;&#x0a;滚轮缩放 · 双击复位"
+                                   TextAlignment="Center" VerticalAlignment="Center" FontSize="11.5"
+                                   IsHitTestVisible="False" TextWrapping="Wrap" Margin="10,0"
+                                   Foreground="{DynamicResource TextFaintBrush}" />
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ==================== 底部：文件名 + 文件类型 + 按钮 ==================== -->

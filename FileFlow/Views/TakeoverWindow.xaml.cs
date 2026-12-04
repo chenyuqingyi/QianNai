@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FileFlow.Models;
 using FileFlow.Services;
@@ -727,11 +728,130 @@ public partial class TakeoverWindow : Window
                 1 => files[0].Name,
                 _ => string.Join(" ", files.Select(f => "\"" + f.Name + "\"")),
             };
+        }
+        else if (FileList.SelectedItem is FileItem { IsDir: false } file)
+        {
+            FileNameBox.Text = file.Name;
+        }
+
+        UpdatePreview();
+    }
+
+    // ============================================================ 预览面板（图片 + 滚轮缩放 + 双击复位）
+
+    private static readonly HashSet<string> PreviewExts = new(StringComparer.OrdinalIgnoreCase)
+    { "png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "ico", "webp" };
+
+    private CancellationTokenSource? _pvCts;
+    private double _pvFitW, _pvFitH;   // 初始适配视口的尺寸（双击复位目标）
+
+    private void SetPreviewEmpty(string text)
+    {
+        PreviewEmpty.Text = text;
+        PreviewEmpty.Visibility = Visibility.Visible;
+        PreviewImage.Visibility = Visibility.Collapsed;
+        PreviewImage.Source = null;
+    }
+
+    /// <summary>按当前选中项刷新预览面板（图片异步加载到内存解码，避免锁定文件）。</summary>
+    private void UpdatePreview()
+    {
+        _pvCts?.Cancel();
+        PreviewName.Text = "";
+        PreviewScroll.ScrollToVerticalOffset(0);
+        PreviewScroll.ScrollToHorizontalOffset(0);
+
+        if (FileList.SelectedItem is not FileItem { IsDir: false } f)
+        {
+            SetPreviewEmpty("选中文件可预览\n\n滚轮缩放 · 双击复位");
             return;
         }
 
-        if (FileList.SelectedItem is FileItem { IsDir: false } file)
-            FileNameBox.Text = file.Name;
+        PreviewName.Text = f.Name;
+        var ext = Path.GetExtension(f.Name).TrimStart('.');
+        if (!PreviewExts.Contains(ext))
+        {
+            SetPreviewEmpty("该类型没有预览");
+            return;
+        }
+
+        PreviewEmpty.Visibility = Visibility.Visible;
+        PreviewEmpty.Text = "加载中…";
+        var cts = _pvCts = new CancellationTokenSource();
+        var path = f.FullPath;
+
+        _ = Task.Run(async () =>
+        {
+            byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(path);   // 复制到内存：对话框场景文件可能被占用，不能锁
+            }
+            catch (Exception ex)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_completed || cts.IsCancellationRequested) return;
+                    SetPreviewEmpty("预览加载失败：" + ex.Message);
+                });
+                return;
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_completed || cts.IsCancellationRequested) return;
+                try
+                {
+                    var bmp = new BitmapImage();
+                    using var ms = new MemoryStream(bytes);
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+
+                    double vw = PreviewScroll.ViewportWidth > 10 ? PreviewScroll.ViewportWidth : 190;
+                    double vh = PreviewScroll.ViewportHeight > 10 ? PreviewScroll.ViewportHeight : 300;
+                    double fit = Math.Min(Math.Min(vw / bmp.PixelWidth, vh / bmp.PixelHeight), 1.0);   // 小图不放大
+                    PreviewImage.Source = bmp;
+                    PreviewImage.Width = _pvFitW = Math.Max(20, bmp.PixelWidth * fit);
+                    PreviewImage.Height = _pvFitH = Math.Max(20, bmp.PixelHeight * fit);
+                    PreviewImage.Visibility = Visibility.Visible;
+                    PreviewEmpty.Visibility = Visibility.Collapsed;
+                    PreviewScroll.ScrollToVerticalOffset(0);
+                    PreviewScroll.ScrollToHorizontalOffset(0);
+                }
+                catch
+                {
+                    SetPreviewEmpty("预览加载失败");
+                }
+            });
+        }, cts.Token);
+    }
+
+    /// <summary>滚轮缩放预览图（40px~8000px 布局级缩放，可滚动查看放大细节）。</summary>
+    private void PreviewImage_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (PreviewImage.Source == null) return;
+        e.Handled = true;
+        double factor = e.Delta > 0 ? 1.15 : 1 / 1.15;
+        double nw = Math.Clamp(PreviewImage.Width * factor, 40, 8000);
+        double ratio = nw / PreviewImage.Width;
+        PreviewImage.Width = nw;
+        PreviewImage.Height = PreviewImage.Height * ratio;
+    }
+
+    /// <summary>双击预览图复位到初始适配尺寸。</summary>
+    private void PreviewImage_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && PreviewImage.Source != null)
+        {
+            e.Handled = true;
+            PreviewImage.Width = _pvFitW;
+            PreviewImage.Height = _pvFitH;
+            PreviewScroll.ScrollToVerticalOffset(0);
+            PreviewScroll.ScrollToHorizontalOffset(0);
+        }
     }
 
     private void AddressBox_KeyDown(object sender, KeyEventArgs e)
