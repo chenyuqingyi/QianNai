@@ -1627,11 +1627,30 @@
                 </StackPanel>
             </Border>
 
-            <!-- 状态栏：默认留空，仅在选中时显示统计 -->
+            <!-- 状态栏：左侧选中统计，右侧通知中心入口（错误状态实时入列） -->
             <Border Grid.Row="3" Height="42" Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
-                <TextBlock x:Name="SelStatsText" Margin="14,0" VerticalAlignment="Center"
-                           FontSize="11.5" Foreground="{DynamicResource TextDimBrush}" Text="" />
+                <Grid Margin="14,0">
+                    <TextBlock x:Name="SelStatsText" VerticalAlignment="Center"
+                               FontSize="11.5" Foreground="{DynamicResource TextDimBrush}" Text="" />
+                    <Button x:Name="NotifBtn" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Style="{StaticResource GhostButton}" Height="28" Padding="8,0"
+                            Click="NotifBtn_Click" ToolTip="通知状态（错误/重要事件）">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource BtnIcon}" Data="{StaticResource Ico.Info}"
+                                  Width="13" Height="13" />
+                            <TextBlock Text="通知" Margin="5,0,0,0" VerticalAlignment="Center" />
+                            <Border x:Name="NotifBadge" Background="{DynamicResource AccentBrush}"
+                                    CornerRadius="7" MinWidth="16" Height="16" Margin="7,0,0,0"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="NotifBadgeText" Text="0" FontSize="9.5"
+                                           Foreground="{DynamicResource AccentInkBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           FontWeight="SemiBold" />
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

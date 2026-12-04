@@ -104,6 +104,7 @@ public partial class MainWindow : Window
         _state = StateStore.Load();
         _themeMode = _state.Theme;
         PerfLog("ctor: state");
+        InitNoticeCenter();   // 通知状态面板：订阅全局异常/错误状态源（集合通知报错等）
 
         // 方案 B：接管不再写注册表，无需迁移；历史残留统一在 OnLoaded 中还原。
         PerfLog("ctor: folder-open");
@@ -6210,6 +6211,7 @@ public partial class MainWindow : Window
 
     private void ShowToast(string message, bool error = false)
     {
+        if (error) AddNotice(new AppNotice(DateTime.Now, "提示", message, message));
         if (Content is not Grid root) return;
 
         // 复用同一个 toast 边框：新提示直接替换旧的，右下角不会堆叠
@@ -6264,6 +6266,182 @@ public partial class MainWindow : Window
             if (_toast != null) _toast.BeginAnimation(OpacityProperty, fade);
         };
         _toastTimer.Start();
+    }
+
+    // ============================================================ 通知状态面板（错误/重要事件实时入列）
+
+    private readonly System.Collections.ObjectModel.ObservableCollection<NoticeRow> _notices = new();
+    private int _unreadNotices;
+    private Popup? _notifPopup;
+
+    /// <summary>订阅全局异常/状态源（App.LogError、ShowToast(error)），调度到 UI 线程入列。</summary>
+    private void InitNoticeCenter()
+    {
+        App.NoticePosted += n => Dispatcher.InvokeAsync(() => AddNotice(n));
+    }
+
+    private void AddNotice(AppNotice n)
+    {
+        var detail = n.Detail;
+        _notices.Insert(0, new NoticeRow(
+            n.Time.ToString("HH:mm:ss"),
+            n.Message,
+            n.Kind + (detail.Length > 0 ? " · 点击条目复制详情" : ""),
+            detail,
+            new CopyNoticeCommand(this, n.Detail)));
+        if (_notices.Count > 200) _notices.RemoveAt(_notices.Count - 1);   // 只保留最近 200 条
+
+        if (_notifPopup == null || !_notifPopup.IsOpen)
+        {
+            _unreadNotices++;
+            NotifBadgeText.Text = _unreadNotices > 99 ? "99+" : _unreadNotices.ToString();
+            NotifBadge.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void NotifBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_notifPopup != null && _notifPopup.IsOpen)
+        {
+            _notifPopup.IsOpen = false;
+            _notifPopup = null;
+            return;
+        }
+
+        _unreadNotices = 0;
+        NotifBadge.Visibility = Visibility.Collapsed;
+
+        var list = new ItemsControl { ItemsSource = _notices };
+        list.ItemTemplate = (DataTemplate)System.Windows.Markup.XamlReader.Parse("""
+            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Border Background="Transparent" CornerRadius="6" Padding="10,7" Margin="1,0"
+                        ToolTip="点击复制详情">
+                    <Border.InputBindings>
+                        <MouseBinding Gesture="LeftClick" Command="{Binding CopyCmd}" />
+                    </Border.InputBindings>
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding TimeText}" FontSize="10.5" Foreground="{DynamicResource TextFaintBrush}"
+                                   Margin="0,0,10,0" VerticalAlignment="Top" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding Title}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="{Binding KindText}" FontSize="10" Margin="0,3,0,0"
+                                       Foreground="{DynamicResource TextFaintBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+            """);
+
+        var scroll = new ScrollViewer
+        {
+            Content = list,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            MaxHeight = 330,
+        };
+
+        var clearBtn = new Button
+        {
+            Content = "清空",
+            Style = (Style)FindResource("GhostButton"),
+            Height = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            FontSize = 11.5,
+        };
+        clearBtn.Click += (_, _) => { _notices.Clear(); };
+
+        var logBtn = new Button
+        {
+            Content = "打开日志目录",
+            Style = (Style)FindResource("GhostButton"),
+            Height = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            FontSize = 11.5,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        logBtn.Click += (_, _) =>
+        {
+            try
+            {
+                var log = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ff_error.log");
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetTempPath());
+                if (!System.IO.File.Exists(log)) System.IO.File.WriteAllText(log, "");
+                System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + log + "\"");
+            }
+            catch (Exception ex) { ShowToast("打开日志目录失败：" + ex.Message, true); }
+        };
+
+        var closeBtn = new Button
+        {
+            Content = "关闭",
+            Style = (Style)FindResource("GhostButton"),
+            Height = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            FontSize = 11.5,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        closeBtn.Click += (_, _) => { _notifPopup!.IsOpen = false; _notifPopup = null; };
+
+        var head = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(4, 0, 4, 8),
+            Children = { clearBtn, logBtn, closeBtn },
+        };
+
+        var body = new StackPanel { Children = { head, scroll } };
+        var border = new Border
+        {
+            Background = (Brush)FindResource("Surface2Brush"),
+            BorderBrush = (Brush)FindResource("LineBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(8),
+            Width = 470,
+            Child = body,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 18, ShadowDepth = 2, Opacity = 0.35, Color = Colors.Black,
+            },
+        };
+
+        _notifPopup = new Popup
+        {
+            PlacementTarget = NotifBtn,
+            Placement = PlacementMode.Top,
+            StaysOpen = true,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = border,
+        };
+        _notifPopup.IsOpen = true;
+    }
+
+    private sealed record NoticeRow(string TimeText, string Title, string KindText, string Detail, ICommand CopyCmd);
+
+    /// <summary>点击通知条目复制详情到剪贴板。</summary>
+    private sealed class CopyNoticeCommand(MainWindow owner, string text) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => !string.IsNullOrEmpty(text);
+        public void Execute(object? parameter)
+        {
+            try { Clipboard.SetText(text); owner.ShowToast("已复制通知详情"); }
+            catch { }
+        }
     }
 
 #if DEBUG

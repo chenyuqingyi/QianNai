@@ -102,7 +102,7 @@ public partial class App : Application
         {
             LogError("dispatcher", args.Exception);
             MessageBox.Show("出了点小问题：\n\n" + args.Exception.Message +
-                            "\n\n（详情已记录到 %TEMP%\\ff_error.log）",
+                            "\n\n（详情已记录到 %TEMP%\\ff_error.log 与界面通知面板）",
                 "千奈资源管理喵", MessageBoxButton.OK, MessageBoxImage.Warning);
             args.Handled = true;
         };
@@ -126,7 +126,10 @@ public partial class App : Application
         if (openPath != null) win.OpenPathFromShell(openPath);
     }
 
-    /// <summary>异常状态落盘：%TEMP%\ff_error.log（追加；时间 + 来源 + 类型 + 消息 + 完整堆栈 + 内部异常）。</summary>
+    /// <summary>异常/重要状态产生时触发（可能来自后台线程，订阅方需自行调度到 UI 线程）。</summary>
+    public static event Action<AppNotice>? NoticePosted;
+
+    /// <summary>异常状态落盘：%TEMP%\ff_error.log（追加；时间 + 来源 + 类型 + 消息 + 完整堆栈 + 内部异常），并推送界面通知中心。</summary>
     internal static void LogError(string source, Exception ex)
     {
         try
@@ -141,6 +144,7 @@ public partial class App : Application
             }
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "ff_error.log"), sb.ToString());
             FolderLog("error logged: " + ex.GetType().Name + " " + ex.Message);
+            NoticePosted?.Invoke(new AppNotice(DateTime.Now, source, ex.Message, sb.ToString()));
         }
         catch { /* 落盘失败不再抛出 */ }
     }
@@ -447,3 +451,6 @@ public partial class App : Application
         else merged[0] = dict;
     }
 }
+
+/// <summary>界面通知中心的数据条目：一条错误/重要状态。</summary>
+public sealed record AppNotice(DateTime Time, string Kind, string Message, string Detail);
